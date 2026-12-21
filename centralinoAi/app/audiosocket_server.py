@@ -35,6 +35,7 @@ MSG_ERROR = 0xFF
 
 INCOMING_CALLER_MAP: Dict[str, str] = {}
 FRAME_INTERVAL_SEC = 0.02
+FRAME_BYTES_8K = 320
 JITTER_PREBUFFER_BYTES = FRAME_BYTES_8K * 4  # 80 ms jitter buffer per evitare scatti
 
 
