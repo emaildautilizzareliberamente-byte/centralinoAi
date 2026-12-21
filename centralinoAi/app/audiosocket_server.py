@@ -191,6 +191,7 @@ class AudioSocketManager:
             try:
                 writer.write(struct.pack("!BH", MSG_TERMINATE, 0))
                 await writer.drain()
+                writer.close()
             except Exception:
                 pass
 
