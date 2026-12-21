@@ -77,8 +77,10 @@ class GeminiLiveSession:
             f"{self.system_prompt}\n\n"
             f"CONTESTO TEMPORALE ATTUALE: Oggi è {data_ora_it}. "
             f"Se l'utente chiede che ore sono o che giorno è oggi, rispondi basandoti su questo orario italiano.\n\n"
-            f"STRUMENTI DISPONIBILI:\n"
-            f"- Hai a disposizione lo strumento `hangup_call`. DEVI usarlo immediatamente (chiamando la funzione) non appena l'utente saluta per chiudere la conversazione (es. 'ciao', 'arrivederci', 'buonanotte') oppure quando chiede esplicitamente di riattaccare o chiudere la chiamata."
+            f"REGOLE TASSATIVE PER LA CHIUSURA DELLA CHIAMATA:\n"
+            f"Quando la conversazione è terminata o l'utente saluta (es. 'arrivederci', 'ciao', 'grazie, buonanotte', 'chiudi'), devi:\n"
+            f"1. Pronunciare sempre una risposta vocale di saluto cordiale all'utente.\n"
+            f"2. Chiamare SUBITO lo strumento `hangup_call()` per terminare la chiamata. Non esitare."
         )
         if self.caller_info:
             c_name = self.caller_info.get("name", "Sconosciuto")
@@ -111,16 +113,10 @@ class GeminiLiveSession:
             "tools": [{
                 "functionDeclarations": [{
                     "name": "hangup_call",
-                    "description": "Chiude e termina la telefonata in corso. Usalo quando la conversazione è conclusa. Specifica sempre il messaggio di saluto finale da dire all'utente.",
+                    "description": "Termina e chiude la telefonata in corso. Usalo subito dopo aver salutato l'utente quando la conversazione è terminata.",
                     "parameters": {
                         "type": "OBJECT",
-                        "properties": {
-                            "farewell_message": {
-                                "type": "STRING",
-                                "description": "La frase di saluto finale da pronunciare all'utente prima di riattaccare."
-                            }
-                        },
-                        "required": ["farewell_message"]
+                        "properties": {}
                     }
                 }]
             }],
@@ -211,9 +207,18 @@ class GeminiLiveSession:
             return
 
         # 4. Contenuto dal server (audio, trascrizioni, barge-in)
+        logger.info("Messaggio Gemini grezzo: keys=%s", list(data.keys()))
         server_content = data.get("serverContent")
         if not server_content:
             return
+
+        logger.info("serverContent keys=%s", list(server_content.keys()))
+        if "outputTranscription" in server_content:
+            logger.info("RAW outputTranscription: %s", server_content["outputTranscription"])
+        if "toolCall" in server_content:
+            logger.info("RAW toolCall: %s", server_content["toolCall"])
+        if "modelTurn" in server_content:
+            logger.info("RAW modelTurn parts count: %d", len(server_content["modelTurn"].get("parts", [])))
 
         tool_call = server_content.get("toolCall")
         if tool_call:
@@ -222,10 +227,9 @@ class GeminiLiveSession:
                 fn_id = fc.get("id")
                 logger.info("Gemini ha richiesto esecuzione tool: %s (id=%s)", fn_name, fn_id)
                 if fn_name == "hangup_call":
-                    fn_args = fc.get("args", {})
-                    farewell_msg = fn_args.get("farewell_message")
+                    logger.info(">>> GEMINI HA INVOCATO hangup_call()! <<<")
                     if self.on_hangup:
-                        await self.on_hangup(farewell_msg)
+                        await self.on_hangup(None)
                     resp_msg = {
                         "toolResponse": {
                             "functionResponses": [{
