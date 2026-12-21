@@ -165,14 +165,6 @@ class AudioSocketManager:
             "caller_id": call.caller_id,
         })
 
-        # Test: chiusura automatica dopo 5 secondi per verificare il bip e il riaggancio
-        async def test_auto_hangup():
-            await asyncio.sleep(5.0)
-            logger.info("TEST: Chiusura automatica della chiamata dopo 5 secondi.")
-            await on_hangup()
-
-        asyncio.create_task(test_auto_hangup())
-
         async def on_gemini_audio(pcm24k: bytes) -> None:
             pcm8k = call.downsampler.process(pcm24k)
             if not pcm8k:
