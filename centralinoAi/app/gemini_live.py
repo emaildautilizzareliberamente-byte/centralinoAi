@@ -34,6 +34,7 @@ class GeminiLiveSession:
         on_interrupted: Callable[[], Awaitable[None]],
         on_transcript: Callable[[str, str], Awaitable[None]],
         caller_info: Optional[dict] = None,
+        on_hangup: Optional[Callable[[], Awaitable[None]]] = None,
     ):
         self.api_key = api_key
         self.model = model if model.startswith("models/") else f"models/{model}"
@@ -46,6 +47,7 @@ class GeminiLiveSession:
         self.on_audio = on_audio
         self.on_interrupted = on_interrupted
         self.on_transcript = on_transcript
+        self.on_hangup = on_hangup
 
         self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._running = False
@@ -103,6 +105,16 @@ class GeminiLiveSession:
             "systemInstruction": {
                 "parts": [{"text": full_instruction}],
             },
+            "tools": [{
+                "functionDeclarations": [{
+                    "name": "hangup_call",
+                    "description": "Chiude e termina la telefonata in corso. Usalo quando la conversazione è conclusa, l'utente saluta per chiudere o chiede esplicitamente di riattaccare.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {},
+                    }
+                }]
+            }],
             "realtimeInputConfig": {
                 "automaticActivityDetection": {
                     "disabled": False,
@@ -192,6 +204,28 @@ class GeminiLiveSession:
         # 4. Contenuto dal server (audio, trascrizioni, barge-in)
         server_content = data.get("serverContent")
         if not server_content:
+            return
+
+        tool_call = server_content.get("toolCall")
+        if tool_call:
+            for fc in tool_call.get("functionCalls", []):
+                fn_name = fc.get("name")
+                fn_id = fc.get("id")
+                logger.info("Gemini ha richiesto esecuzione tool: %s (id=%s)", fn_name, fn_id)
+                if fn_name == "hangup_call":
+                    if self.on_hangup:
+                        await self.on_hangup()
+                    resp_msg = {
+                        "toolResponse": {
+                            "functionResponses": [{
+                                "response": {"output": {"success": True}},
+                                "id": fn_id,
+                                "name": fn_name,
+                            }]
+                        }
+                    }
+                    if self._ws:
+                        await self._ws.send(json.dumps(resp_msg))
             return
 
         if server_content.get("interrupted"):

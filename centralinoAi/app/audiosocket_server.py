@@ -185,6 +185,15 @@ class AudioSocketManager:
                 "text": text,
             })
 
+        async def on_hangup() -> None:
+            logger.info("Gemini ha richiesto la chiusura della chiamata via tool (hangup_call).")
+            call.request_hangup()
+            try:
+                writer.write(struct.pack("!BH", MSG_TERMINATE, 0))
+                await writer.drain()
+            except Exception:
+                pass
+
         gemini = GeminiLiveSession(
             api_key=api_key,
             model=settings.get("gemini_live_model", "gemini-4-live"),
@@ -196,6 +205,7 @@ class AudioSocketManager:
             on_interrupted=on_interrupted,
             on_transcript=on_transcript,
             caller_info=caller_info,
+            on_hangup=on_hangup,
         )
         call.gemini = gemini
 
