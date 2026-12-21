@@ -135,6 +135,7 @@
       <div class="badge"><span id="sipDot" class="dot"></span><span id="sipText">SIP: verifica...</span></div>
       <div class="badge"><span id="apiDot" class="dot"></span><span id="apiText">API Key: ...</span></div>
       <div class="badge"><span id="callDot" class="dot"></span><span id="callText">Nessuna chiamata</span></div>
+      <div class="badge"><span id="wsState" style="color:var(--muted)">WS: ...</span></div>
     </div>
   </header>
 
@@ -556,19 +557,25 @@
 
     function connectWS() {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${location.host}/ws/live`);
-      ws.onopen = () => document.getElementById('wsState').textContent = 'WS: connesso';
+      let ws = new WebSocket(`${proto}//${location.host}/ws/live`);
+      ws.onopen = () => {
+        const el = document.getElementById('wsState');
+        if (el) el.textContent = 'WS: connesso';
+      };
       ws.onclose = () => {
-        document.getElementById('wsState').textContent = 'WS: riconnessione...';
+        const el = document.getElementById('wsState');
+        if (el) el.textContent = 'WS: riconnessione...';
         setTimeout(connectWS, 2500);
       };
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'call_started') {
-          document.getElementById('liveTranscript').innerHTML = '';
+          const t = document.getElementById('liveTranscript');
+          if (t) t.innerHTML = '';
           refreshStatus();
         } else if (msg.type === 'transcript') {
           appendTranscript(msg.speaker, msg.text);
+        }
         if (msg.type === 'call_ended' || msg.type === 'status_changed') {
           refreshStatus();
           if (msg.type === 'call_ended') toast('Chiamata terminata');
