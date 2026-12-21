@@ -55,6 +55,8 @@ class ActiveCall:
         self.closed = False
         self.should_hangup = False
         self.turn_complete = False
+        self.has_received_audio_since_hangup = False
+        self.hangup_requested_at = 0.0
         self.gemini: Optional[GeminiLiveSession] = None
         self.recorder = CallRecorder(RECORDINGS_DIR / f"{call_id}.wav", sample_rate=8000)
 
@@ -171,6 +173,9 @@ class AudioSocketManager:
             pcm8k = call.downsampler.process(pcm24k)
             if not pcm8k:
                 return
+            if call.should_hangup:
+                call.has_received_audio_since_hangup = True
+                call.turn_complete = False
             async with call.out_lock:
                 call.out_buffer.extend(pcm8k)
 
@@ -201,6 +206,9 @@ class AudioSocketManager:
             if call.should_hangup:
                 return
             call.should_hangup = True
+            call.turn_complete = False
+            call.has_received_audio_since_hangup = False
+            call.hangup_requested_at = time.time()
             logger.info(">>> RICHIESTA HANGUP IMPOSTATA (Saluto: %s) <<<", farewell_message)
             if farewell_message:
                 add_transcript_entry(call_id, "Gemini", farewell_message)
@@ -329,9 +337,11 @@ class AudioSocketManager:
                 call.writer.write(struct.pack("!BH", MSG_AUDIO, len(frame)) + frame)
                 await call.writer.drain()
 
-                # Verifica se siamo pronti per la chiusura pulita (should_hangup == True, turn_complete == True, buffer vuoto)
-                if call.should_hangup and call.turn_complete and current_buf_len == 0 and chunk is None:
-                    logger.info("Condizioni di graceful hangup soddisfatte (should_hangup + turn_complete + buffer vuoto). Attesa margine sicurezza e chiusura.")
+                # Verifica se siamo pronti per la chiusura pulita (should_hangup == True, turn_complete == True, buffer vuoto, e audio di saluto ricevuto o timeout)
+                time_since_hangup = time.time() - call.hangup_requested_at if call.hangup_requested_at > 0 else 0
+                audio_ready_or_timeout = call.has_received_audio_since_hangup or time_since_hangup > 5.5
+                if call.should_hangup and call.turn_complete and current_buf_len == 0 and chunk is None and audio_ready_or_timeout:
+                    logger.info("Condizioni di graceful hangup soddisfatte (audio_received=%s, elapsed=%.1fs). Attesa margine sicurezza e chiusura.", call.has_received_audio_since_hangup, time_since_hangup)
                     await asyncio.sleep(0.8)
                     call.request_hangup()
                     try:
