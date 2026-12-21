@@ -190,17 +190,12 @@ class AudioSocketManager:
                 "attacca",
                 "riattacca",
                 "arrivederci",
-                "chiudi",
-                "spegni",
-                "addio",
-                "ciao",
-                "basta",
-                "fine chiamata",
                 "chiudi chiamata",
                 "chiudi la chiamata",
-                "buona giornata",
+                "riattacca la chiamata",
+                "spegni la chiamata",
             ]
-            if any(kw in lower_text for kw in goodbye_keywords):
+            if (time.time() - call.started_at > 10) and any(kw in lower_text for kw in goodbye_keywords):
                 logger.info("Rilevata parola chiave di chiusura ('%s' da %s). Attesa completamento saluto e chiusura.", text, speaker)
                 await asyncio.sleep(4.0)
                 await on_hangup()
