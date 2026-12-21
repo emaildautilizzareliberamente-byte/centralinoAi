@@ -35,6 +35,7 @@ class GeminiLiveSession:
         on_transcript: Callable[[str, str], Awaitable[None]],
         caller_info: Optional[dict] = None,
         on_hangup: Optional[Callable[[Optional[str]], Awaitable[None]]] = None,
+        on_turn_complete: Optional[Callable[[], Awaitable[None]]] = None,
     ):
         self.api_key = api_key
         self.model = model if model.startswith("models/") else f"models/{model}"
@@ -43,11 +44,11 @@ class GeminiLiveSession:
         self.welcome_message = welcome_message
         self.vad_silence_ms = max(800, min(3000, int(vad_silence_ms or 1500)))
         self.caller_info = caller_info
-
         self.on_audio = on_audio
         self.on_interrupted = on_interrupted
         self.on_transcript = on_transcript
         self.on_hangup = on_hangup
+        self.on_turn_complete = on_turn_complete
 
         self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._running = False
@@ -249,7 +250,18 @@ class GeminiLiveSession:
 
         output_tx = server_content.get("outputTranscription")
         if output_tx and output_tx.get("text"):
-            await self.on_transcript("assistant", output_tx["text"])
+            text_val = output_tx["text"]
+            await self.on_transcript("assistant", text_val)
+            # Fallback di sicurezza: se la trascrizione contiene espressioni di chiusura forti, attiva should_hangup
+            lower_out = text_val.lower()
+            if any(kw in lower_out for kw in ["arrivederci", "buona giornata", "a presto", "ciao ciao"]):
+                logger.info("Rilevato saluto di chiusura nella trascrizione di output: '%s'", text_val)
+                if self.on_hangup:
+                    await self.on_hangup(text_val)
+
+        if server_content.get("turnComplete") is True:
+            if self.on_turn_complete:
+                await self.on_turn_complete()
 
         model_turn = server_content.get("modelTurn")
         if model_turn:
