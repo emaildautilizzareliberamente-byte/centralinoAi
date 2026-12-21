@@ -244,11 +244,17 @@
           </div>
         </div>
         <div class="field">
-          <label>Messaggio di benvenuto automatico (italiano)</label>
+          <label style="display:flex;justify-content:space-between;align-items:center;">
+            <span>Messaggio di benvenuto automatico (italiano)</span>
+            <button type="button" class="btn secondary" style="padding:4px 8px;font-size:0.75rem;" onclick="startDictation('welcome_message')">🎙️ Detta con voce</button>
+          </label>
           <textarea id="welcome_message" style="min-height:70px"></textarea>
         </div>
         <div class="field">
-          <label>System Prompt (tono, pazienza, ritmo)</label>
+          <label style="display:flex;justify-content:space-between;align-items:center;">
+            <span>System Prompt (tono, pazienza, ritmo)</span>
+            <button type="button" class="btn secondary" style="padding:4px 8px;font-size:0.75rem;" onclick="startDictation('system_prompt')">🎙️ Detta con voce</button>
+          </label>
           <textarea id="system_prompt"></textarea>
         </div>
       </div>
@@ -473,11 +479,37 @@
           refreshStatus();
         } else if (msg.type === 'transcript') {
           appendTranscript(msg.speaker, msg.text);
-        } else if (msg.type === 'call_ended' || msg.type === 'status_changed') {
+        if (msg.type === 'call_ended' || msg.type === 'status_changed') {
           refreshStatus();
           if (msg.type === 'call_ended') toast('Chiamata terminata');
         }
       };
+    }
+
+    function startDictation(fieldId) {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        toast('Riconoscimento vocale non supportato da questo browser.');
+        return;
+      }
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'it-IT';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      toast('🎙️ In ascolto... parla pure');
+      recognition.onresult = (event) => {
+        const text = event.results[0][0].transcript;
+        const field = document.getElementById(fieldId);
+        if (field) {
+          field.value = field.value ? field.value + ' ' + text : text;
+          toast('Testo aggiunto via dettatura!');
+        }
+      };
+      recognition.onerror = (event) => {
+        toast('Errore riconoscimento vocale: ' + event.error);
+      };
+      recognition.start();
     }
 
     refreshStatus();
