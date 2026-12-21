@@ -195,8 +195,16 @@ class AudioSocketManager:
                 data.extend(struct.pack("<h", sample))
             return bytes(data)
 
-        async def on_hangup() -> None:
-            logger.info(">>> CHIUSURA CHIAMATA IN CORSO <<<")
+        async def on_hangup(farewell_message: Optional[str] = None) -> None:
+            logger.info(">>> CHIUSURA CHIAMATA IN CORSO (Saluto: %s) <<<", farewell_message)
+            if farewell_message:
+                add_transcript_entry(call_id, "Gemini", farewell_message)
+                await self.broadcast_event({
+                    "type": "transcript",
+                    "call_id": call_id,
+                    "speaker": "Gemini",
+                    "text": farewell_message,
+                })
             # Attendi che l'audio di saluto di Gemini venga riprodotto interamente
             await asyncio.sleep(3.5)
             beep = generate_beep_pcm8k(880, 400)

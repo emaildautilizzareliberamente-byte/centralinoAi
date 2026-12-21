@@ -34,7 +34,7 @@ class GeminiLiveSession:
         on_interrupted: Callable[[], Awaitable[None]],
         on_transcript: Callable[[str, str], Awaitable[None]],
         caller_info: Optional[dict] = None,
-        on_hangup: Optional[Callable[[], Awaitable[None]]] = None,
+        on_hangup: Optional[Callable[[Optional[str]], Awaitable[None]]] = None,
     ):
         self.api_key = api_key
         self.model = model if model.startswith("models/") else f"models/{model}"
@@ -110,10 +110,16 @@ class GeminiLiveSession:
             "tools": [{
                 "functionDeclarations": [{
                     "name": "hangup_call",
-                    "description": "Chiude e termina la telefonata in corso. Usalo quando la conversazione è conclusa, l'utente saluta per chiudere o chiede esplicitamente di riattaccare.",
+                    "description": "Chiude e termina la telefonata in corso. Usalo quando la conversazione è conclusa. Specifica sempre il messaggio di saluto finale da dire all'utente.",
                     "parameters": {
                         "type": "OBJECT",
-                        "properties": {},
+                        "properties": {
+                            "farewell_message": {
+                                "type": "STRING",
+                                "description": "La frase di saluto finale da pronunciare all'utente prima di riattaccare."
+                            }
+                        },
+                        "required": ["farewell_message"]
                     }
                 }]
             }],
@@ -215,8 +221,10 @@ class GeminiLiveSession:
                 fn_id = fc.get("id")
                 logger.info("Gemini ha richiesto esecuzione tool: %s (id=%s)", fn_name, fn_id)
                 if fn_name == "hangup_call":
+                    fn_args = fc.get("args", {})
+                    farewell_msg = fn_args.get("farewell_message")
                     if self.on_hangup:
-                        await self.on_hangup()
+                        await self.on_hangup(farewell_msg)
                     resp_msg = {
                         "toolResponse": {
                             "functionResponses": [{
