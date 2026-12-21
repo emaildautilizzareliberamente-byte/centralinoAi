@@ -1,0 +1,318 @@
+"""Server TCP AudioSocket per collegare Asterisk a Gemini 4 Live in tempo reale."""
+
+import asyncio
+import logging
+import struct
+import time
+import uuid
+from typing import Awaitable, Callable, Dict, Optional
+
+from .audio_utils import CallRecorder, StreamDownsampler24to8, resample_pcm16
+from .config import (
+    AUDIOSOCKET_HOST,
+    AUDIOSOCKET_PORT,
+    COST_PER_MIN_INPUT_AUDIO,
+    COST_PER_MIN_OUTPUT_AUDIO,
+    RECORDINGS_DIR,
+)
+from .db import (
+    add_transcript_entry,
+    create_call,
+    finish_call,
+    get_call_transcript,
+    get_contact_by_phone,
+    get_settings,
+)
+from .gemini_live import GeminiLiveSession
+from .summarizer import generate_call_summary
+
+logger = logging.getLogger("centralino.audiosocket")
+
+MSG_TERMINATE = 0x00
+MSG_UUID = 0x01
+MSG_AUDIO = 0x10
+MSG_ERROR = 0xFF
+
+INCOMING_CALLER_MAP: Dict[str, str] = {}
+FRAME_INTERVAL_SEC = 0.02
+FRAME_BYTES_8K = 320
+JITTER_PREBUFFER_BYTES = FRAME_BYTES_8K * 4  # 80 ms jitter buffer per evitare scatti
+
+
+class ActiveCall:
+    """Rappresenta la chiamata telefonica attualmente in corso."""
+
+    def __init__(self, call_id: str, writer: asyncio.StreamWriter):
+        self.call_id = call_id
+        self.caller_id = "sconosciuto"
+        self.started_at = time.time()
+        self.writer = writer
+        self.out_buffer = bytearray()
+        self.out_lock = asyncio.Lock()
+        self.buffering = True
+        self.downsampler = StreamDownsampler24to8()
+        self.closed = False
+        self.gemini: Optional[GeminiLiveSession] = None
+        self.recorder = CallRecorder(RECORDINGS_DIR / f"{call_id}.wav", sample_rate=8000)
+
+    def clear_output_buffer(self) -> None:
+        """Svuota istantaneamente l'audio in uscita (barge-in)."""
+        self.out_buffer.clear()
+        self.buffering = True
+        self.downsampler.reset()
+
+    def request_hangup(self) -> None:
+        self.closed = True
+
+
+class AudioSocketManager:
+    """Gestisce il server AudioSocket e lo stato live condiviso con FastAPI."""
+
+    def __init__(self, broadcast_event: Callable[[dict], Awaitable[None]]):
+        self.broadcast_event = broadcast_event
+        self.server: Optional[asyncio.AbstractServer] = None
+        self.active_calls: Dict[str, ActiveCall] = {}
+
+    async def start(self) -> None:
+        self.server = await asyncio.start_server(
+            self._handle_client, AUDIOSOCKET_HOST, AUDIOSOCKET_PORT
+        )
+        logger.info("AudioSocket server in ascolto su %s:%s", AUDIOSOCKET_HOST, AUDIOSOCKET_PORT)
+
+    async def stop(self) -> None:
+        for call in list(self.active_calls.values()):
+            call.request_hangup()
+        if self.server:
+            self.server.close()
+            await self.server.wait_closed()
+
+    def get_active_call_info(self) -> Optional[dict]:
+        if not self.active_calls:
+            return None
+        call = next(iter(self.active_calls.values()))
+        return {
+            "call_id": call.call_id,
+            "caller_id": call.caller_id,
+            "duration_sec": round(time.time() - call.started_at, 1),
+        }
+
+    async def hangup_active_call(self) -> bool:
+        if not self.active_calls:
+            return False
+        for call in list(self.active_calls.values()):
+            call.request_hangup()
+            try:
+                call.writer.write(struct.pack("!BH", MSG_TERMINATE, 0))
+                await call.writer.drain()
+                call.writer.close()
+            except Exception:
+                pass
+        return True
+
+    async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        settings = get_settings()
+        if settings.get("paused", "false").lower() == "true":
+            logger.info("Centralino in pausa: rifiuto nuova chiamata AudioSocket.")
+            try:
+                writer.write(struct.pack("!BH", MSG_TERMINATE, 0))
+                await writer.drain()
+                writer.close()
+            except Exception:
+                pass
+            return
+
+        api_key = settings.get("gemini_api_key", "").strip()
+        if not api_key:
+            logger.error("GEMINI_API_KEY non configurata: impossibile rispondere alla chiamata.")
+            try:
+                writer.write(struct.pack("!BH", MSG_TERMINATE, 0))
+                await writer.drain()
+                writer.close()
+            except Exception:
+                pass
+            return
+
+        call_id = str(uuid.uuid4())
+        caller_phone = "sconosciuto"
+        caller_info = None
+
+        try:
+            header = await asyncio.wait_for(reader.readexactly(3), timeout=5.0)
+            msg_type, length = struct.unpack("!BH", header)
+            payload = await reader.readexactly(length) if length > 0 else b""
+            if msg_type == MSG_UUID and len(payload) == 16:
+                uuid_str = str(uuid.UUID(bytes=payload))
+                call_id = uuid_str
+                caller_phone = INCOMING_CALLER_MAP.pop(uuid_str, "sconosciuto")
+                logger.info("AudioSocket UUID: %s, Caller ID: %s", uuid_str, caller_phone)
+
+                contact = get_contact_by_phone(caller_phone)
+                if contact:
+                    caller_info = contact
+                    caller_phone = f"{contact['name']} ({contact['relation']})" if contact.get('relation') else contact['name']
+        except Exception as exc:
+            logger.warning("Errore lettura UUID AudioSocket iniziale: %s", exc)
+
+        call = ActiveCall(call_id, writer)
+        call.caller_id = caller_phone
+        self.active_calls[call_id] = call
+        create_call(call_id, caller_id=call.caller_id, recording_path=str(call.recorder.path))
+
+        await self.broadcast_event({
+            "type": "call_started",
+            "call_id": call_id,
+            "caller_id": call.caller_id,
+        })
+
+        async def on_gemini_audio(pcm24k: bytes) -> None:
+            pcm8k = call.downsampler.process(pcm24k)
+            if not pcm8k:
+                return
+            async with call.out_lock:
+                call.out_buffer.extend(pcm8k)
+
+        async def on_interrupted() -> None:
+            async with call.out_lock:
+                call.clear_output_buffer()
+            await self.broadcast_event({"type": "barge_in", "call_id": call_id})
+
+        async def on_transcript(speaker: str, text: str) -> None:
+            add_transcript_entry(call_id, speaker, text)
+            await self.broadcast_event({
+                "type": "transcript",
+                "call_id": call_id,
+                "speaker": speaker,
+                "text": text,
+            })
+
+        async def on_hangup() -> None:
+            logger.info("Gemini ha richiesto la chiusura della chiamata via tool (hangup_call).")
+            call.request_hangup()
+            try:
+                writer.write(struct.pack("!BH", MSG_TERMINATE, 0))
+                await writer.drain()
+                writer.close()
+            except Exception:
+                pass
+
+        gemini = GeminiLiveSession(
+            api_key=api_key,
+            model=settings.get("gemini_live_model", "gemini-4-live"),
+            voice=settings.get("gemini_voice", "Aoede"),
+            system_prompt=settings.get("system_prompt", ""),
+            welcome_message=settings.get("welcome_message", ""),
+            vad_silence_ms=int(settings.get("vad_silence_duration_ms", "1500")),
+            on_audio=on_gemini_audio,
+            on_interrupted=on_interrupted,
+            on_transcript=on_transcript,
+            caller_info=caller_info,
+            on_hangup=on_hangup,
+        )
+        call.gemini = gemini
+
+        gemini_task = asyncio.create_task(gemini.run())
+        playback_task = asyncio.create_task(self._playback_loop(call))
+
+        try:
+            while not call.closed:
+                header = await reader.readexactly(3)
+                msg_type, length = struct.unpack("!BH", header)
+                payload = await reader.readexactly(length) if length > 0 else b""
+
+                if msg_type == MSG_TERMINATE:
+                    logger.info("Chiamata %s terminata da Asterisk.", call_id)
+                    break
+                elif msg_type == MSG_UUID:
+                    if len(payload) == 16:
+                        logger.info("AudioSocket UUID ricevuto: %s", uuid.UUID(bytes=payload))
+                elif msg_type == MSG_AUDIO:
+                    call.recorder.write_pcm8k(payload)
+                    pcm16k = resample_pcm16(payload, 8000, 16000)
+                    await gemini.send_audio_pcm16k(pcm16k)
+                elif msg_type == MSG_ERROR:
+                    logger.warning("Errore AudioSocket ricevuto su %s: %r", call_id, payload)
+                    break
+        except asyncio.IncompleteReadError:
+            logger.info("Connessione AudioSocket chiusa (%s).", call_id)
+        except Exception as exc:
+            logger.exception("Errore loop AudioSocket (%s): %s", call_id, exc)
+        finally:
+            call.closed = True
+            await gemini.close()
+            gemini_task.cancel()
+            playback_task.cancel()
+            call.recorder.close()
+            self.active_calls.pop(call_id, None)
+            try:
+                writer.close()
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+            duration_sec = max(0.0, time.time() - call.started_at)
+            # 16 kHz mono 16-bit = 32000 byte/s ; 24 kHz mono 16-bit = 48000 byte/s
+            input_audio_sec = gemini.input_audio_bytes / 32000.0
+            output_audio_sec = gemini.output_audio_bytes / 48000.0
+            cost_usd = (
+                (input_audio_sec / 60.0) * COST_PER_MIN_INPUT_AUDIO
+                + (output_audio_sec / 60.0) * COST_PER_MIN_OUTPUT_AUDIO
+            )
+
+            transcript = get_call_transcript(call_id)
+            summary = await generate_call_summary(
+                api_key=api_key,
+                model=settings.get("gemini_summary_model", "gemini-3.5-flash-lite"),
+                transcript=transcript,
+            )
+            finish_call(
+                call_id=call_id,
+                duration_sec=duration_sec,
+                input_audio_sec=input_audio_sec,
+                output_audio_sec=output_audio_sec,
+                estimated_cost_usd=cost_usd,
+                summary=summary,
+                recording_path=str(call.recorder.path),
+            )
+            await self.broadcast_event({
+                "type": "call_ended",
+                "call_id": call_id,
+                "duration_sec": round(duration_sec, 1),
+                "estimated_cost_usd": round(cost_usd, 5),
+                "summary": summary,
+            })
+
+    async def _playback_loop(self, call: ActiveCall) -> None:
+        """Invia frame audio 8 kHz regolari da 20 ms verso Asterisk con jitter buffer e clock fisso."""
+        silence_frame = b"\x00" * FRAME_BYTES_8K
+        next_tick = time.monotonic()
+        try:
+            while not call.closed:
+                chunk = None
+                async with call.out_lock:
+                    buf_len = len(call.out_buffer)
+                    if call.buffering:
+                        if buf_len >= JITTER_PREBUFFER_BYTES:
+                            call.buffering = False
+                    if not call.buffering:
+                        if buf_len >= FRAME_BYTES_8K:
+                            chunk = bytes(call.out_buffer[:FRAME_BYTES_8K])
+                            del call.out_buffer[:FRAME_BYTES_8K]
+                        elif buf_len > 0:
+                            chunk = bytes(call.out_buffer).ljust(FRAME_BYTES_8K, b"\x00")
+                            call.out_buffer.clear()
+                            call.buffering = True
+                        else:
+                            call.buffering = True
+
+                frame = chunk if chunk is not None else silence_frame
+                call.writer.write(struct.pack("!BH", MSG_AUDIO, len(frame)) + frame)
+                await call.writer.drain()
+
+                next_tick += FRAME_INTERVAL_SEC
+                delay = next_tick - time.monotonic()
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                elif delay < -0.1:
+                    next_tick = time.monotonic()
+        except Exception:
+            pass

@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Centralino AI — Gemini 4 Live</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --green: #16a34a;
+      --amber: #d97706;
+      --red: #dc2626;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+    .brand span { font-size: 0.85rem; color: var(--muted); }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.green { background: var(--green); box-shadow: 0 0 6px rgba(22, 163, 74, 0.4); }
+    .dot.amber { background: var(--amber); }
+    .dot.red { background: var(--red); }
+
+    main { max-width: 1180px; margin: 0 auto; padding: 24px 16px; display: flex; flex-direction: column; gap: 20px; }
+    .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .tab {
+      background: transparent; color: var(--muted); border: none; padding: 8px 16px;
+      border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.92rem;
+    }
+    .tab.active { background: var(--surface); color: var(--accent); border: 1px solid var(--border); box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+    .panel { display: none; flex-direction: column; gap: 16px; }
+    .panel.active { display: flex; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .card h2 { font-size: 1rem; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; color: var(--text); }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; }
+    button.btn {
+      border: 1px solid transparent; border-radius: 8px; padding: 10px 16px;
+      font-weight: 600; font-size: 0.9rem; cursor: pointer; transition: 0.15s;
+      color: #fff; background: var(--accent);
+    }
+    button.btn:hover { background: var(--accent-hover); }
+    button.btn.amber { background: var(--amber); color: #fff; }
+    button.btn.red { background: var(--red); color: #fff; }
+    button.btn.secondary { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+    button.btn.secondary:hover { background: #e2e8f0; }
+    button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .transcript-box {
+      background: #fafafa; border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; min-height: 220px; max-height: 360px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 10px; font-size: 0.92rem;
+    }
+    .msg { padding: 10px 14px; border-radius: 8px; max-width: 85%; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .msg.user { background: #eff6ff; align-self: flex-start; border-left: 3px solid var(--accent); border: 1px solid #dbeafe; }
+    .msg.assistant { background: #f0fdf4; align-self: flex-end; border-right: 3px solid var(--green); border: 1px solid #dcfce7; }
+    .msg small { display: block; color: var(--muted); font-size: 0.72rem; margin-bottom: 3px; font-weight: 600; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    input, textarea, select {
+      width: 100%; background: #ffffff; border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 10px 12px; font-size: 0.92rem;
+      font-family: inherit;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    .field { margin-bottom: 12px; }
+
+    .call-item {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px; margin-bottom: 12px;
+    }
+    .call-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .call-meta { font-size: 0.82rem; color: var(--muted); }
+    .call-summary { font-size: 0.92rem; margin-bottom: 10px; color: var(--text); }
+    audio { width: 100%; height: 36px; margin-top: 8px; }
+    details summary { cursor: pointer; color: var(--accent); font-size: 0.85rem; margin-top: 6px; font-weight: 600; }
+    pre.tx {
+      background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; margin-top: 6px; white-space: pre-wrap; font-size: 0.84rem; color: var(--text);
+    }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: var(--surface);
+      border: 1px solid var(--accent); color: var(--text); padding: 12px 18px;
+      border-radius: 10px; font-size: 0.9rem; display: none; z-index: 100; box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div>
+        <h1>Centralino AI — Gemini 4 Live</h1>
+        <span>VoIP Italiano (081 Ehiweb / VivaVox)</span>
+      </div>
+    </div>
+    <div class="badges">
+      <div class="badge"><span id="sipDot" class="dot"></span><span id="sipText">SIP: verifica...</span></div>
+      <div class="badge"><span id="apiDot" class="dot"></span><span id="apiText">API Key: ...</span></div>
+      <div class="badge"><span id="callDot" class="dot"></span><span id="callText">Nessuna chiamata</span></div>
+      <div class="badge"><span id="wsState" style="color:var(--muted)">WS: ...</span></div>
+    </div>
+  </header>
+
+  <main>
+    <div class="tabs">
+      <button class="tab active" onclick="openTab('live', this)">Live &amp; Controlli</button>
+      <button class="tab" onclick="openTab('calls', this)">Archivio Chiamate</button>
+      <button class="tab" onclick="openTab('contacts', this)">Rubrica Contatti</button>
+      <button class="tab" onclick="openTab('settings', this)">Impostazioni</button>
+    </div>
+
+    <!-- TAB LIVE -->
+    <section id="tab-live" class="panel active">
+      <div class="card">
+        <h2>
+          <span>Controllo Centralino</span>
+          <span id="pauseBadge" style="font-size:0.85rem;color:var(--green)">Attivo</span>
+        </h2>
+        <div class="controls" style="align-items:center;">
+          <button id="btnPause" class="btn amber" onclick="togglePause()">Metti in pausa centralino</button>
+          <button id="btnHangup" class="btn red" onclick="hangupCall()" disabled>Termina chiamata</button>
+          <button class="btn secondary" onclick="refreshStatus()">Aggiorna stato</button>
+          <a class="btn secondary" href="/api/backup" download style="text-decoration:none;display:inline-flex;align-items:center;">Scarica Backup (.zip)</a>
+          <div style="display:inline-flex;align-items:center;gap:8px;margin-left:auto;">
+            <label for="quick_voice" style="margin:0;white-space:nowrap;">Voce AI:</label>
+            <select id="quick_voice" onchange="changeVoiceQuick(this.value)" style="width:auto;min-width:220px;">
+              <option value="Despina">Despina (femminile, morbida/suadente)</option>
+              <option value="Zephyr">Zephyr (femminile, brillante)</option>
+              <option value="Kore">Kore (femminile, chiara)</option>
+              <option value="Leda">Leda (femminile, dolce)</option>
+              <option value="Charon">Charon — Francesco (maschile, calma)</option>
+              <option value="Puck">Puck — Francesco (maschile, vivace)</option>
+              <option value="Fenrir">Fenrir — Francesco (maschile, profonda)</option>
+              <option value="Orus">Orus — Francesco (maschile, ferma)</option>
+              <option value="Algenib">Algenib — Francesco (maschile, calda)</option>
+              <option value="Algieba">Algieba — Francesco (maschile, morbida)</option>
+              <option value="Alnilam">Alnilam — Francesco (maschile, decisa)</option>
+              <option value="Enceladus">Enceladus — Francesco (maschile, vellutata)</option>
+              <option value="Iapetus">Iapetus — Francesco (maschile, chiara)</option>
+              <option value="Umbriel">Umbriel — Francesco (maschile, pacata)</option>
+            </select>
+            <button type="button" class="btn secondary" onclick="previewVoice('quick_voice')">▶ Anteprima</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Trascrizione in tempo reale</span>
+          <span id="wsState" style="font-size:0.78rem;color:var(--muted)">WS: connessione...</span>
+        </h2>
+        <div id="liveTranscript" class="transcript-box">
+          <div style="color:var(--muted);font-size:0.88rem;">In attesa di una chiamata...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB ARCHIVIO -->
+    <section id="tab-calls" class="panel">
+      <div class="card">
+        <h2>
+          <span>Archivio Chiamate</span>
+          <span style="display:flex;gap:8px;">
+            <a class="btn secondary" href="/api/backup" download style="text-decoration:none;display:inline-flex;align-items:center;">Scarica Backup (.zip)</a>
+            <button class="btn secondary" onclick="loadCalls()">Ricarica</button>
+          </span>
+        </h2>
+        <div id="callsList"><p style="color:var(--muted)">Caricamento...</p></div>
+      </div>
+    </section>
+
+    <!-- TAB IMPOSTAZIONI -->
+    <section id="tab-settings" class="panel">
+      <div class="card">
+        <h2>Gemini 4 Live &amp; Comportamento</h2>
+        <div class="grid-2">
+          <div class="field">
+            <label>API Key Gemini (lascia vuoto per mantenere quella attuale)</label>
+            <input id="gemini_api_key" type="password" placeholder="AIza..." />
+            <small id="apiKeyHint" style="color:var(--muted)"></small>
+          </div>
+          <div class="field">
+            <label>Voce Gemini</label>
+            <select id="gemini_voice">
+              <option value="Despina">Despina (femminile, morbida/suadente)</option>
+              <option value="Zephyr">Zephyr (femminile, brillante)</option>
+              <option value="Kore">Kore (femminile, chiara)</option>
+              <option value="Leda">Leda (femminile, dolce)</option>
+              <option value="Charon">Charon — Francesco (maschile, calma)</option>
+              <option value="Puck">Puck — Francesco (maschile, vivace)</option>
+              <option value="Fenrir">Fenrir — Francesco (maschile, profonda)</option>
+              <option value="Orus">Orus — Francesco (maschile, ferma)</option>
+              <option value="Algenib">Algenib — Francesco (maschile, calda)</option>
+              <option value="Algieba">Algieba — Francesco (maschile, morbida)</option>
+              <option value="Alnilam">Alnilam — Francesco (maschile, decisa)</option>
+              <option value="Enceladus">Enceladus — Francesco (maschile, vellutata)</option>
+              <option value="Iapetus">Iapetus — Francesco (maschile, chiara)</option>
+              <option value="Umbriel">Umbriel — Francesco (maschile, pacata)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Modello Live</label>
+            <input id="gemini_live_model" type="text" />
+          </div>
+          <div class="field">
+            <label>Soglia silenzio VAD (ms) — consigliato 1200–1800 per anziani</label>
+            <input id="vad_silence_duration_ms" type="number" min="800" max="3000" step="100" />
+          </div>
+        </div>
+        <div class="field">
+          <label style="display:flex;justify-content:space-between;align-items:center;">
+            <span>Messaggio di benvenuto automatico (italiano)</span>
+            <button type="button" class="btn secondary" style="padding:4px 8px;font-size:0.75rem;" onclick="startDictation('welcome_message')">🎙️ Detta con voce</button>
+          </label>
+          <textarea id="welcome_message" style="min-height:70px"></textarea>
+        </div>
+        <div class="field">
+          <label style="display:flex;justify-content:space-between;align-items:center;">
+            <span>System Prompt (tono, pazienza, ritmo)</span>
+            <button type="button" class="btn secondary" style="padding:4px 8px;font-size:0.75rem;" onclick="startDictation('system_prompt')">🎙️ Detta con voce</button>
+          </label>
+          <textarea id="system_prompt"></textarea>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Credenziali SIP Ehiweb / VivaVox (numero 081)</h2>
+        <div class="grid-2">
+          <div class="field">
+            <label>Server / Registrar SIP</label>
+            <input id="sip_server" type="text" placeholder="es. voip.vivavox.it" />
+          </div>
+          <div class="field">
+            <label>Username / Numero</label>
+            <input id="sip_username" type="text" placeholder="es. 081XXXXXXX" />
+          </div>
+          <div class="field">
+            <label>Password SIP (lascia vuoto per non modificarla)</label>
+            <input id="sip_password" type="password" placeholder="••••••••" />
+          </div>
+          <div class="field">
+            <label>Porta SIP</label>
+            <input id="sip_port" type="text" value="5060" />
+          </div>
+        </div>
+        <button class="btn" onclick="saveSettings()">Salva impostazioni (senza riavvio)</button>
+      </div>
+    </section>
+
+    <!-- TAB RUBRICA CONTATTI -->
+    <section id="tab-contacts" class="panel">
+      <div class="card">
+        <h2>Aggiungi o Modifica Contatto (Riconoscimento Caller ID)</h2>
+        <form onsubmit="saveContact(event)">
+          <div class="grid-2">
+            <div class="field">
+              <label>Numero di telefono (es. +393331234567 o 081...)</label>
+              <input id="contact_phone" type="text" placeholder="+393331234567" required />
+            </div>
+            <div class="field">
+              <label>Nome (es. Marco)</label>
+              <input id="contact_name" type="text" placeholder="Nome del chiamante" required />
+            </div>
+            <div class="field">
+              <label>Relazione / Ruolo (es. Figlio, Medico, Amico)</label>
+              <input id="contact_relation" type="text" placeholder="Figlio / Figlia / Medico curante" />
+            </div>
+            <div class="field">
+              <label>Note aggiuntive (opzionale)</label>
+              <input id="contact_notes" type="text" placeholder="es. Chiama spesso la sera" />
+            </div>
+          </div>
+          <button type="submit" class="btn">Salva Contatto</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Rubrica Registrata</h2>
+        <div id="contactsList"><p style="color:var(--muted)">Caricamento contatti...</p></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let isPaused = false;
+    let ws = null;
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      setTimeout(() => el.style.display = 'none', 3200);
+    }
+
+    function openTab(name, btn) {
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      btn.classList.add('active');
+      if (name === 'calls') loadCalls();
+      if (name === 'contacts') loadContacts();
+      if (name === 'settings') loadSettings();
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+
+        const sipDot = document.getElementById('sipDot');
+        if (sipDot) sipDot.className = 'dot ' + (data.sip && data.sip.connected ? 'green' : 'amber');
+        const sipText = document.getElementById('sipText');
+        if (sipText && data.sip) sipText.textContent = 'SIP: ' + data.sip.state;
+
+        const apiDot = document.getElementById('apiDot');
+        if (apiDot) apiDot.className = 'dot ' + (data.api_key_configured ? 'green' : 'red');
+        const apiText = document.getElementById('apiText');
+        if (apiText) apiText.textContent = data.api_key_configured ? 'API Key: OK' : 'API Key: mancante';
+
+        const callDot = document.getElementById('callDot');
+        const btnHangup = document.getElementById('btnHangup');
+        if (data.active_call) {
+          if (callDot) callDot.className = 'dot green';
+          const callText = document.getElementById('callText');
+          if (callText) callText.textContent = `In chiamata (${data.active_call.duration_sec}s)`;
+          if (btnHangup) btnHangup.disabled = false;
+        } else {
+          if (callDot) callDot.className = 'dot';
+          const callText = document.getElementById('callText');
+          if (callText) callText.textContent = 'Nessuna chiamata';
+          if (btnHangup) btnHangup.disabled = true;
+        }
+
+        isPaused = data.paused;
+        const quickVoice = document.getElementById('quick_voice');
+        if (quickVoice && data.voice) quickVoice.value = data.voice;
+        const pauseBadge = document.getElementById('pauseBadge');
+        const btnPause = document.getElementById('btnPause');
+        if (isPaused) {
+          if (pauseBadge) { pauseBadge.textContent = 'In pausa'; pauseBadge.style.color = 'var(--amber)'; }
+          if (btnPause) btnPause.textContent = 'Riprendi centralino';
+        } else {
+          if (pauseBadge) { pauseBadge.textContent = 'Attivo'; pauseBadge.style.color = 'var(--green)'; }
+          if (btnPause) btnPause.textContent = 'Metti in pausa centralino';
+        }
+      } catch (err) {
+        console.error('Errore refreshStatus:', err);
+      }
+    }
+
+    async function togglePause() {
+      const res = await fetch('/api/pause?paused=' + (!isPaused), { method: 'POST' });
+      if (res.ok) {
+        toast(!isPaused ? 'Centralino messo in pausa' : 'Centralino riattivato');
+        refreshStatus();
+      }
+    }
+
+    async function hangupCall() {
+      const res = await fetch('/api/hangup', { method: 'POST' });
+      const data = await res.json();
+      toast(data.message || 'Comando inviato');
+      refreshStatus();
+    }
+
+    async function changeVoiceQuick(voice) {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gemini_voice: voice }),
+      });
+      if (res.ok) {
+        const settingsVoice = document.getElementById('gemini_voice');
+        if (settingsVoice) settingsVoice.value = voice;
+        toast('Voce cambiata in ' + voice + ' (attiva dalla prossima chiamata)');
+        refreshStatus();
+      }
+    }
+
+    let previewAudio = null;
+    function previewVoice(selectId) {
+      const voice = document.getElementById(selectId).value;
+      toast('Caricamento anteprima ' + voice + '...');
+      if (previewAudio) {
+        previewAudio.pause();
+        previewAudio = null;
+      }
+      previewAudio = new Audio('/api/voice-preview/' + encodeURIComponent(voice));
+      previewAudio.play().catch(() => toast('Errore riproduzione anteprima'));
+    }
+
+    async function loadCalls() {
+      try {
+        const res = await fetch('/api/calls');
+        const calls = await res.json();
+        const box = document.getElementById('callsList');
+        if (!calls.length) {
+          if (box) box.innerHTML = '<p style="color:var(--muted)">Nessuna chiamata registrata.</p>';
+          return;
+        }
+        if (box) {
+          box.innerHTML = `
+            <table style="width:100%;border-collapse:collapse;font-size:0.9rem;">
+              <thead>
+                <tr style="border-bottom:2px solid var(--border);text-align:left;">
+                  <th style="padding:8px;">Data/Ora</th>
+                  <th style="padding:8px;">Chiamante</th>
+                  <th style="padding:8px;">Durata</th>
+                  <th style="padding:8px;text-align:right;">Registrazione</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${calls.map(c => `
+                  <tr style="border-bottom:1px solid var(--border);">
+                    <td style="padding:8px;font-family:monospace;">${new Date(c.timestamp * 1000).toLocaleString()}</td>
+                    <td style="padding:8px;font-weight:600;">
+                      ${c.caller_id || 'Sconosciuto'}
+                      ${c.caller_id && c.caller_id !== 'Sconosciuto' ? `<button class="btn secondary" style="padding:2px 6px;font-size:0.7rem;margin-left:8px;" onclick="promptSaveContact('${c.caller_id.replace(/'/g, "\\'")}')">Salva in rubrica</button>` : ''}
+                    </td>
+                    <td style="padding:8px;">${c.duration_sec || 0}s</td>
+                    <td style="padding:8px;text-align:right;">
+                      ${c.has_recording ? `<audio controls src="/api/recording/${c.call_id}" style="height:32px;"></audio>` : 'Nessuna'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          `;
+        }
+      } catch (err) {
+        console.error('Errore loadCalls:', err);
+      }
+    }
+
+    function promptSaveContact(phone) {
+      const name = prompt('Nome del contatto per ' + phone + ':', '');
+      if (!name) return;
+      const relation = prompt('Relazione / Ruolo (es. Figlio, Medico):', '');
+      fetch('/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone_number: phone, name: name, relation: relation || '', notes: '' })
+      }).then(res => {
+        if (res.ok) {
+          toast('Contatto salvato con successo!');
+          loadContacts();
+        } else {
+          toast('Errore salvataggio contatto');
+        }
+      });
+    }
+
+    async function loadContacts() {
+      const res = await fetch('/api/contacts');
+      const contacts = await res.json();
+      const box = document.getElementById('contactsList');
+      if (!contacts.length) {
+        box.innerHTML = '<p style="color:var(--muted)">Nessun contatto in rubrica.</p>';
+        return;
+      }
+      box.innerHTML = `
+        <table style="width:100%;border-collapse:collapse;font-size:0.9rem;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border);text-align:left;">
+              <th style="padding:8px;">Numero</th>
+              <th style="padding:8px;">Nome</th>
+              <th style="padding:8px;">Relazione</th>
+              <th style="padding:8px;">Note</th>
+              <th style="padding:8px;text-align:right;">Azioni</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${contacts.map(c => `
+              <tr style="border-bottom:1px solid var(--border);">
+                <td style="padding:8px;font-family:monospace;">${c.phone_number}</td>
+                <td style="padding:8px;font-weight:600;">${c.name}</td>
+                <td style="padding:8px;">${c.relation || '-'}</td>
+                <td style="padding:8px;color:var(--muted);">${c.notes || '-'}</td>
+                <td style="padding:8px;text-align:right;">
+                  <button class="btn red" style="padding:4px 8px;font-size:0.75rem;" onclick="deleteContact(${c.id})">Elimina</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function saveContact(event) {
+      event.preventDefault();
+      const payload = {
+        phone_number: document.getElementById('contact_phone').value.trim(),
+        name: document.getElementById('contact_name').value.trim(),
+        relation: document.getElementById('contact_relation').value.trim(),
+        notes: document.getElementById('contact_notes').value.trim(),
+      };
+      if (!payload.phone_number || !payload.name) {
+        toast('Inserisci numero e nome');
+        return;
+      }
+      const res = await fetch('/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        toast('Contatto salvato!');
+        document.getElementById('contact_phone').value = '';
+        document.getElementById('contact_name').value = '';
+        document.getElementById('contact_relation').value = '';
+        document.getElementById('contact_notes').value = '';
+        loadContacts();
+      } else {
+        toast('Errore salvataggio contatto (numero già esistente?)');
+      }
+    }
+
+    async function deleteContact(id) {
+      if (!confirm('Eliminare questo contatto?')) return;
+      const res = await fetch('/api/contacts/' + id, { method: 'DELETE' });
+      if (res.ok) {
+        toast('Contatto eliminato');
+        loadContacts();
+      } else {
+        toast('Errore eliminazione');
+      }
+    }
+
+    async function loadSettings() {
+      const res = await fetch('/api/settings');
+      const s = await res.json();
+      document.getElementById('gemini_voice').value = s.gemini_voice || 'Aoede';
+      document.getElementById('gemini_live_model').value = s.gemini_live_model || 'gemini-4-live';
+      document.getElementById('vad_silence_duration_ms').value = s.vad_silence_duration_ms || '1500';
+      document.getElementById('welcome_message').value = s.welcome_message || '';
+      document.getElementById('system_prompt').value = s.system_prompt || '';
+      document.getElementById('sip_server').value = s.sip_server || '';
+      document.getElementById('sip_username').value = s.sip_username || '';
+      document.getElementById('sip_port').value = s.sip_port || '5060';
+      document.getElementById('apiKeyHint').textContent = s.gemini_api_key_set
+        ? 'Chiave configurata: ' + s.gemini_api_key_masked
+        : 'Nessuna API key configurata';
+    }
+
+    async function saveSettings() {
+      const payload = {
+        gemini_api_key: document.getElementById('gemini_api_key').value,
+        gemini_voice: document.getElementById('gemini_voice').value,
+        gemini_live_model: document.getElementById('gemini_live_model').value,
+        vad_silence_duration_ms: parseInt(document.getElementById('vad_silence_duration_ms').value || '1500', 10),
+        welcome_message: document.getElementById('welcome_message').value,
+        system_prompt: document.getElementById('system_prompt').value,
+        sip_server: document.getElementById('sip_server').value,
+        sip_username: document.getElementById('sip_username').value,
+        sip_password: document.getElementById('sip_password').value,
+        sip_port: document.getElementById('sip_port').value,
+      };
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        document.getElementById('gemini_api_key').value = '';
+        document.getElementById('sip_password').value = '';
+        toast(data.sip_reload ? data.sip_reload.message : 'Impostazioni salvate!');
+        refreshStatus();
+        loadSettings();
+      }
+    }
+
+    function appendTranscript(speaker, text) {
+      const box = document.getElementById('liveTranscript');
+      if (box.children.length === 1 && box.children[0].tagName === 'DIV' && !box.children[0].classList.contains('msg')) {
+        box.innerHTML = '';
+      }
+      const div = document.createElement('div');
+      div.className = 'msg ' + (speaker === 'user' ? 'user' : 'assistant');
+      div.innerHTML = `<small>${speaker === 'user' ? 'Chiamante' : 'Assistente AI'}</small>${text}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function connectWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      let ws = new WebSocket(`${proto}//${location.host}/ws/live`);
+      ws.onopen = () => {
+        const el = document.getElementById('wsState');
+        if (el) el.textContent = 'WS: connesso';
+      };
+      ws.onclose = () => {
+        const el = document.getElementById('wsState');
+        if (el) el.textContent = 'WS: riconnessione...';
+        setTimeout(connectWS, 2500);
+      };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'call_started') {
+          const t = document.getElementById('liveTranscript');
+          if (t) t.innerHTML = '';
+          refreshStatus();
+        } else if (msg.type === 'transcript') {
+          appendTranscript(msg.speaker, msg.text);
+        }
+        if (msg.type === 'call_ended' || msg.type === 'status_changed') {
+          refreshStatus();
+          if (msg.type === 'call_ended') toast('Chiamata terminata');
+        }
+      };
+    }
+
+    function startDictation(fieldId) {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        toast('Riconoscimento vocale non supportato da questo browser.');
+        return;
+      }
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'it-IT';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      toast('🎙️ In ascolto... parla pure');
+      recognition.onresult = (event) => {
+        const text = event.results[0][0].transcript;
+        const field = document.getElementById(fieldId);
+        if (field) {
+          field.value = field.value ? field.value + ' ' + text : text;
+          toast('Testo aggiunto via dettatura!');
+        }
+      };
+      recognition.onerror = (event) => {
+        toast('Errore riconoscimento vocale: ' + event.error);
+      };
+      recognition.start();
+    }
+
+    loadContacts();
+    loadCalls();
+    refreshStatus();
+    setInterval(refreshStatus, 5000);
+    connectWS();
+  </script>
+</body>
+</html>

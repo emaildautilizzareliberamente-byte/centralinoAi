@@ -1,0 +1,303 @@
+"""Client WebSocket per Gemini 4 Live API (BidiGenerateContent) con GoAway/resumption e VAD ottimizzato."""
+
+import asyncio
+import base64
+import json
+import logging
+from datetime import datetime
+from typing import Awaitable, Callable, Optional
+from zoneinfo import ZoneInfo
+
+import websockets
+from websockets.exceptions import ConnectionClosed
+
+logger = logging.getLogger("centralino.gemini")
+
+GEMINI_WS_BASE = (
+    "wss://generativelanguage.googleapis.com/ws/"
+    "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+)
+
+
+class GeminiLiveSession:
+    """Gestisce una sessione vocale bidirezionale con Gemini 4 Live."""
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        voice: str,
+        system_prompt: str,
+        welcome_message: str,
+        vad_silence_ms: int,
+        on_audio: Callable[[bytes], Awaitable[None]],
+        on_interrupted: Callable[[], Awaitable[None]],
+        on_transcript: Callable[[str, str], Awaitable[None]],
+        caller_info: Optional[dict] = None,
+        on_hangup: Optional[Callable[[], Awaitable[None]]] = None,
+    ):
+        self.api_key = api_key
+        self.model = model if model.startswith("models/") else f"models/{model}"
+        self.voice = voice or "Aoede"
+        self.system_prompt = system_prompt
+        self.welcome_message = welcome_message
+        self.vad_silence_ms = max(800, min(3000, int(vad_silence_ms or 1500)))
+        self.caller_info = caller_info
+
+        self.on_audio = on_audio
+        self.on_interrupted = on_interrupted
+        self.on_transcript = on_transcript
+        self.on_hangup = on_hangup
+
+        self._ws: Optional[websockets.WebSocketClientProtocol] = None
+        self._running = False
+        self._resumption_handle: Optional[str] = None
+        self._welcome_sent = False
+        self._reconnect_event = asyncio.Event()
+
+        self.input_audio_bytes = 0
+        self.output_audio_bytes = 0
+
+    def _build_setup_message(self) -> dict:
+        now_it = datetime.now(ZoneInfo("Europe/Rome"))
+        giorni = [
+            "lunedì", "martedì", "mercoledì", "giovedì",
+            "venerdì", "sabato", "domenica",
+        ]
+        mesi = [
+            "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+            "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre",
+        ]
+        data_ora_it = (
+            f"{giorni[now_it.weekday()]} {now_it.day} {mesi[now_it.month - 1]} {now_it.year}, "
+            f"ore {now_it.strftime('%H:%M')} (fuso orario italiano Europe/Rome)"
+        )
+        full_instruction = (
+            f"{self.system_prompt}\n\n"
+            f"CONTESTO TEMPORALE ATTUALE: Oggi è {data_ora_it}. "
+            f"Se l'utente chiede che ore sono o che giorno è oggi, rispondi basandoti su questo orario italiano.\n\n"
+            f"STRUMENTI DISPONIBILI:\n"
+            f"- Hai a disposizione lo strumento `hangup_call`. DEVI usarlo immediatamente (chiamando la funzione) non appena l'utente saluta per chiudere la conversazione (es. 'ciao', 'arrivederci', 'buonanotte') oppure quando chiede esplicitamente di riattaccare o chiudere la chiamata."
+        )
+        if self.caller_info:
+            c_name = self.caller_info.get("name", "Sconosciuto")
+            c_rel = self.caller_info.get("relation", "")
+            c_phone = self.caller_info.get("phone_number", "")
+            rel_str = f" ({c_rel})" if c_rel else ""
+            full_instruction += (
+                f"\n\nINFORMAZIONE CHIUDENTE SUL CHIAMANTE: Questa chiamata proviene da {c_name}{rel_str} (Numero: {c_phone}). "
+                f"Riconoscilo e saluta cordialmente per nome non appena rispondi al telefono."
+            )
+
+        setup: dict = {
+            "model": self.model,
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "thinkingConfig": {
+                    "thinkingLevel": "MINIMAL",
+                },
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {
+                            "voiceName": self.voice,
+                        }
+                    }
+                },
+            },
+            "systemInstruction": {
+                "parts": [{"text": full_instruction}],
+            },
+            "tools": [{
+                "functionDeclarations": [{
+                    "name": "hangup_call",
+                    "description": "Chiude e termina la telefonata in corso. Usalo quando la conversazione è conclusa, l'utente saluta per chiudere o chiede esplicitamente di riattaccare.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {},
+                    }
+                }]
+            }],
+            "realtimeInputConfig": {
+                "automaticActivityDetection": {
+                    "disabled": False,
+                    "silenceDurationMs": self.vad_silence_ms,
+                }
+            },
+            "inputAudioTranscription": {},
+            "outputAudioTranscription": {},
+            "contextWindowCompression": {
+                "slidingWindow": {},
+            },
+        }
+        if self._resumption_handle:
+            setup["sessionResumption"] = {"handle": self._resumption_handle}
+        else:
+            setup["sessionResumption"] = {}
+        return {"setup": setup}
+
+    async def run(self) -> None:
+        """Loop principale con riconnessione automatica su GoAway."""
+        self._running = True
+        url = f"{GEMINI_WS_BASE}?key={self.api_key}"
+
+        while self._running:
+            self._reconnect_event.clear()
+            try:
+                async with websockets.connect(
+                    url,
+                    ping_interval=20,
+                    ping_timeout=20,
+                    max_size=10 * 1024 * 1024,
+                ) as ws:
+                    self._ws = ws
+                    logger.info("Connesso a Gemini Live (%s), resume=%s", self.model, bool(self._resumption_handle))
+                    await ws.send(json.dumps(self._build_setup_message()))
+
+                    async for raw_msg in ws:
+                        if not self._running:
+                            break
+                        if isinstance(raw_msg, bytes):
+                            raw_msg = raw_msg.decode("utf-8", errors="ignore")
+                        data = json.loads(raw_msg)
+                        await self._handle_message(data)
+                        if self._reconnect_event.is_set():
+                            break
+            except ConnectionClosed as exc:
+                if self._running:
+                    logger.warning("WebSocket Gemini chiuso (%s). Riconnessione...", exc)
+            except Exception as exc:
+                if self._running:
+                    logger.exception("Errore sessione Gemini Live: %s", exc)
+            finally:
+                self._ws = None
+
+            if self._running:
+                await asyncio.sleep(0.5 if self._resumption_handle else 1.5)
+
+    async def _handle_message(self, data: dict) -> None:
+        # 1. Setup completato -> invia saluto automatico una sola volta
+        if "setupComplete" in data:
+            logger.info("Gemini Live setupComplete.")
+            if not self._welcome_sent and self.welcome_message:
+                self._welcome_sent = True
+                await self.send_welcome()
+            return
+
+        # 1b. Eventuali errori o avvisi non gestiti dal server
+        if "error" in data:
+            logger.error("Errore da Gemini Live: %s", data["error"])
+            return
+
+        # 2. Aggiornamento resumption handle per chiamate lunghe (>10 min)
+        if "sessionResumptionUpdate" in data:
+            update = data["sessionResumptionUpdate"]
+            new_handle = update.get("newHandle")
+            if new_handle and update.get("resumable", True):
+                self._resumption_handle = new_handle
+            return
+
+        # 3. Segnale GoAway: rinnova la connessione WebSocket in modo trasparente
+        if "goAway" in data:
+            time_left = data["goAway"].get("timeLeft", "?")
+            logger.info("Ricevuto GoAway (timeLeft=%s). Rinnovo sessione con resumption token.", time_left)
+            self._reconnect_event.set()
+            return
+
+        # 4. Contenuto dal server (audio, trascrizioni, barge-in)
+        server_content = data.get("serverContent")
+        if not server_content:
+            return
+
+        tool_call = server_content.get("toolCall")
+        if tool_call:
+            for fc in tool_call.get("functionCalls", []):
+                fn_name = fc.get("name")
+                fn_id = fc.get("id")
+                logger.info("Gemini ha richiesto esecuzione tool: %s (id=%s)", fn_name, fn_id)
+                if fn_name == "hangup_call":
+                    if self.on_hangup:
+                        await self.on_hangup()
+                    resp_msg = {
+                        "toolResponse": {
+                            "functionResponses": [{
+                                "response": {"output": {"success": True}},
+                                "id": fn_id,
+                                "name": fn_name,
+                            }]
+                        }
+                    }
+                    if self._ws:
+                        await self._ws.send(json.dumps(resp_msg))
+            return
+
+        if server_content.get("interrupted"):
+            logger.debug("Barge-in rilevato: svuoto buffer audio in uscita.")
+            await self.on_interrupted()
+
+        input_tx = server_content.get("inputTranscription")
+        if input_tx and input_tx.get("text"):
+            logger.info("Trascrizione chiamante: %s", input_tx["text"])
+            await self.on_transcript("user", input_tx["text"])
+
+        output_tx = server_content.get("outputTranscription")
+        if output_tx and output_tx.get("text"):
+            await self.on_transcript("assistant", output_tx["text"])
+
+        model_turn = server_content.get("modelTurn")
+        if model_turn:
+            for part in model_turn.get("parts", []):
+                inline = part.get("inlineData")
+                if inline and inline.get("data"):
+                    mime = inline.get("mimeType", "")
+                    if mime.startswith("audio/"):
+                        audio_bytes = base64.b64decode(inline["data"])
+                        self.output_audio_bytes += len(audio_bytes)
+                        await self.on_audio(audio_bytes)
+
+    async def send_welcome(self) -> None:
+        """Fa pronunciare automaticamente il saluto iniziale in italiano."""
+        if not self._ws:
+            return
+        prompt = (
+            f"La telefonata è appena iniziata. Pronuncia subito con voce calda, calma e naturale "
+            f"questo saluto di benvenuto esatto (senza aggiungere altro): \"{self.welcome_message}\""
+        )
+        msg = {
+            "clientContent": {
+                "turns": [{"role": "user", "parts": [{"text": prompt}]}],
+                "turnComplete": True,
+            }
+        }
+        try:
+            await self._ws.send(json.dumps(msg))
+            await self.on_transcript("assistant", self.welcome_message)
+        except Exception as exc:
+            logger.warning("Errore invio saluto iniziale: %s", exc)
+
+    async def send_audio_pcm16k(self, pcm16k_bytes: bytes) -> None:
+        """Invia un chunk audio PCM 16-bit 16 kHz a Gemini Live."""
+        if not self._ws or not pcm16k_bytes:
+            return
+        self.input_audio_bytes += len(pcm16k_bytes)
+        msg = {
+            "realtimeInput": {
+                "audio": {
+                    "mimeType": "audio/pcm;rate=16000",
+                    "data": base64.b64encode(pcm16k_bytes).decode("ascii"),
+                }
+            }
+        }
+        try:
+            await self._ws.send(json.dumps(msg))
+        except Exception as exc:
+            logger.warning("Errore invio audio a Gemini Live: %s", exc)
+
+    async def close(self) -> None:
+        self._running = False
+        self._reconnect_event.set()
+        if self._ws:
+            try:
+                await self._ws.close()
+            except Exception:
+                pass
+            self._ws = None
