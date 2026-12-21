@@ -186,7 +186,20 @@ class AudioSocketManager:
                 "text": text,
             })
             lower_text = text.lower()
-            goodbye_keywords = ["arrivederci", "riattacca", "chiudi chiamata", "chiudi la chiamata", "buona giornata"]
+            goodbye_keywords = [
+                "attacca",
+                "riattacca",
+                "arrivederci",
+                "chiudi",
+                "spegni",
+                "addio",
+                "ciao",
+                "basta",
+                "fine chiamata",
+                "chiudi chiamata",
+                "chiudi la chiamata",
+                "buona giornata",
+            ]
             if any(kw in lower_text for kw in goodbye_keywords):
                 logger.info("Rilevata parola chiave di chiusura ('%s' da %s). Avvio chiusura chiamata e riproduzione bip.", text, speaker)
                 await asyncio.sleep(1.5)
