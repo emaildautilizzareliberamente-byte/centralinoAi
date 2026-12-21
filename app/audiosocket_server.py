@@ -196,8 +196,7 @@ class AudioSocketManager:
                 "spegni la chiamata",
             ]
             if (time.time() - call.started_at > 10) and any(kw in lower_text for kw in goodbye_keywords):
-                logger.info("Rilevata parola chiave di chiusura ('%s' da %s). Attesa completamento saluto e chiusura.", text, speaker)
-                await asyncio.sleep(4.0)
+                logger.info("Rilevata parola chiave di chiusura ('%s' da %s). Avvio chiusura.", text, speaker)
                 await on_hangup()
 
         def generate_beep_pcm8k(freq=880, duration_ms=400) -> bytes:
@@ -210,11 +209,13 @@ class AudioSocketManager:
             return bytes(data)
 
         async def on_hangup() -> None:
-            logger.info(">>> HANGUP_CALL TOOL INVOCATO DA GEMINI <<<")
-            beep = generate_beep_pcm8k(880, 500)
+            logger.info(">>> CHIUSURA CHIAMATA IN CORSO <<<")
+            # Attendi che l'audio di saluto di Gemini venga riprodotto interamente
+            await asyncio.sleep(3.5)
+            beep = generate_beep_pcm8k(880, 400)
             async with call.out_lock:
                 call.out_buffer.extend(beep)
-            await asyncio.sleep(0.6)
+            await asyncio.sleep(0.5)
             call.request_hangup()
             try:
                 writer.write(struct.pack("!BH", MSG_TERMINATE, 0))
