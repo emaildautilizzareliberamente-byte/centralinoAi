@@ -185,6 +185,12 @@ class AudioSocketManager:
                 "speaker": speaker,
                 "text": text,
             })
+            lower_text = text.lower()
+            goodbye_keywords = ["arrivederci", "riattacca", "chiudi chiamata", "chiudi la chiamata", "buona giornata"]
+            if any(kw in lower_text for kw in goodbye_keywords):
+                logger.info("Rilevata parola chiave di chiusura ('%s' da %s). Avvio chiusura chiamata e riproduzione bip.", text, speaker)
+                await asyncio.sleep(1.5)
+                await on_hangup()
 
         def generate_beep_pcm8k(freq=880, duration_ms=400) -> bytes:
             num_samples = int(8000 * (duration_ms / 1000.0))
