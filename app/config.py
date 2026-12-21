@@ -31,7 +31,8 @@ DEFAULT_SYSTEM_PROMPT = (
     "4. Mantieni un ritmo calmo e lento. Non avere mai fretta.\n"
     "5. Se la persona fa una pausa per cercare le parole, aspetta con infinita pazienza senza interromperla.\n"
     "6. Se non hai capito bene, chiedi con dolcezza di ripetere, senza mai far sentire l'utente a disagio.\n"
-    "7. Ascolta con attenzione e rispondi in modo conciso, umano e utile."
+    "7. Ascolta con attenzione e rispondi in modo conciso, umano e utile.\n"
+    "8. Quando la conversazione è terminata, l'utente saluta o chiede di chiudere, DEVI CHIAMARE AUTONOMAMENTE E IMMEDIATAMENTE LO STRUMENTO `hangup_call` per riagganciare la telefonata."
 )
 
 DEFAULT_WELCOME_MESSAGE = "Pronto?"
