@@ -6,17 +6,17 @@
   <title>Centralino AI — Gemini 4 Live</title>
   <style>
     :root {
-      --bg: #0b0f17;
-      --surface: #131a26;
-      --surface-2: #1b2434;
-      --border: #263147;
-      --text: #e6ecf5;
-      --muted: #8fa0b8;
-      --accent: #4f8cff;
-      --accent-hover: #3b78eb;
-      --green: #22c55e;
-      --amber: #f59e0b;
-      --red: #ef4444;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --green: #16a34a;
+      --amber: #d97706;
+      --red: #dc2626;
       --radius: 12px;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -36,18 +36,19 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
     }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .brand h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; }
+    .brand h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
     .brand span { font-size: 0.85rem; color: var(--muted); }
     .badges { display: flex; flex-wrap: wrap; gap: 8px; }
     .badge {
       display: inline-flex; align-items: center; gap: 6px;
       padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
-      background: var(--surface-2); border: 1px solid var(--border);
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
     }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-    .dot.green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.green { background: var(--green); box-shadow: 0 0 6px rgba(22, 163, 74, 0.4); }
     .dot.amber { background: var(--amber); }
     .dot.red { background: var(--red); }
 
@@ -57,15 +58,15 @@
       background: transparent; color: var(--muted); border: none; padding: 8px 16px;
       border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.92rem;
     }
-    .tab.active { background: var(--surface-2); color: var(--text); }
+    .tab.active { background: var(--surface); color: var(--accent); border: 1px solid var(--border); box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
     .panel { display: none; flex-direction: column; gap: 16px; }
     .panel.active { display: flex; }
 
     .card {
       background: var(--surface); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 20px;
+      border-radius: var(--radius); padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);
     }
-    .card h2 { font-size: 1rem; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; }
+    .card h2 { font-size: 1rem; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; color: var(--text); }
     .controls { display: flex; flex-wrap: wrap; gap: 10px; }
     button.btn {
       border: 1px solid transparent; border-radius: 8px; padding: 10px 16px;
@@ -73,27 +74,31 @@
       color: #fff; background: var(--accent);
     }
     button.btn:hover { background: var(--accent-hover); }
-    button.btn.amber { background: var(--amber); color: #111; }
-    button.btn.red { background: var(--red); }
+    button.btn.amber { background: var(--amber); color: #fff; }
+    button.btn.red { background: var(--red); color: #fff; }
     button.btn.secondary { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+    button.btn.secondary:hover { background: #e2e8f0; }
     button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
     .transcript-box {
-      background: #0d131d; border: 1px solid var(--border); border-radius: 10px;
+      background: #fafafa; border: 1px solid var(--border); border-radius: 10px;
       padding: 14px; min-height: 220px; max-height: 360px; overflow-y: auto;
       display: flex; flex-direction: column; gap: 10px; font-size: 0.92rem;
     }
-    .msg { padding: 8px 12px; border-radius: 8px; max-width: 85%; }
-    .msg.user { background: #1e2a3f; align-self: flex-start; border-left: 3px solid var(--amber); }
-    .msg.assistant { background: #152b22; align-self: flex-end; border-right: 3px solid var(--green); }
-    .msg small { display: block; color: var(--muted); font-size: 0.72rem; margin-bottom: 2px; }
+    .msg { padding: 10px 14px; border-radius: 8px; max-width: 85%; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+    .msg.user { background: #eff6ff; align-self: flex-start; border-left: 3px solid var(--accent); border: 1px solid #dbeafe; }
+    .msg.assistant { background: #f0fdf4; align-self: flex-end; border-right: 3px solid var(--green); border: 1px solid #dcfce7; }
+    .msg small { display: block; color: var(--muted); font-size: 0.72rem; margin-bottom: 3px; font-weight: 600; }
 
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
     label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
     input, textarea, select {
-      width: 100%; background: #0d131d; border: 1px solid var(--border);
+      width: 100%; background: #ffffff; border: 1px solid var(--border);
       color: var(--text); border-radius: 8px; padding: 10px 12px; font-size: 0.92rem;
       font-family: inherit;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
     }
     textarea { min-height: 110px; resize: vertical; }
     .field { margin-bottom: 12px; }
@@ -104,17 +109,17 @@
     }
     .call-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     .call-meta { font-size: 0.82rem; color: var(--muted); }
-    .call-summary { font-size: 0.92rem; margin-bottom: 10px; color: #dbe7fa; }
+    .call-summary { font-size: 0.92rem; margin-bottom: 10px; color: var(--text); }
     audio { width: 100%; height: 36px; margin-top: 8px; }
-    details summary { cursor: pointer; color: var(--accent); font-size: 0.85rem; margin-top: 6px; }
+    details summary { cursor: pointer; color: var(--accent); font-size: 0.85rem; margin-top: 6px; font-weight: 600; }
     pre.tx {
-      background: #0d131d; border: 1px solid var(--border); border-radius: 8px;
-      padding: 10px; margin-top: 6px; white-space: pre-wrap; font-size: 0.84rem; color: var(--muted);
+      background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; margin-top: 6px; white-space: pre-wrap; font-size: 0.84rem; color: var(--text);
     }
     .toast {
-      position: fixed; bottom: 20px; right: 20px; background: var(--surface-2);
+      position: fixed; bottom: 20px; right: 20px; background: var(--surface);
       border: 1px solid var(--accent); color: var(--text); padding: 12px 18px;
-      border-radius: 10px; font-size: 0.9rem; display: none; z-index: 100;
+      border-radius: 10px; font-size: 0.9rem; display: none; z-index: 100; box-shadow: 0 4px 12px rgba(0,0,0,0.1);
     }
   </style>
 </head>
