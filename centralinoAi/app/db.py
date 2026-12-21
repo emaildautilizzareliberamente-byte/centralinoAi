@@ -208,40 +208,40 @@ def delete_call(call_id: str) -> bool:
 
 
 def list_contacts() -> List[Dict[str, Any]]:
-with _lock, _connect() as conn:
-    rows = conn.execute("SELECT * FROM contacts ORDER BY name ASC").fetchall()
-return [dict(r) for r in rows]
+    with _lock, _connect() as conn:
+        rows = conn.execute("SELECT * FROM contacts ORDER BY name ASC").fetchall()
+    return [dict(r) for r in rows]
 
 
 def get_contact_by_phone(phone_number: str) -> Optional[Dict[str, Any]]:
-if not phone_number:
+    if not phone_number:
+        return None
+    clean_num = "".join(c for c in phone_number if c.isdigit() or c == "+")
+    with _lock, _connect() as conn:
+        # Cerca corrispondenza esatta o parziale (es. ultime cifre o prefisso)
+        rows = conn.execute("SELECT * FROM contacts").fetchall()
+    for row in rows:
+        db_num = "".join(c for c in row["phone_number"] if c.isdigit() or c == "+")
+        if db_num and (db_num in clean_num or clean_num in db_num):
+            return dict(row)
     return None
-clean_num = "".join(c for c in phone_number if c.isdigit() or c == "+")
-with _lock, _connect() as conn:
-    # Cerca corrispondenza esatta o parziale (es. ultime cifre o prefisso)
-    rows = conn.execute("SELECT * FROM contacts").fetchall()
-for row in rows:
-    db_num = "".join(c for c in row["phone_number"] if c.isdigit() or c == "+")
-    if db_num and (db_num in clean_num or clean_num in db_num):
-        return dict(row)
-return None
 
 
 def save_contact(phone_number: str, name: str, relation: str = "", notes: str = "") -> None:
-with _lock, _connect() as conn:
-    conn.execute(
-        """
-        INSERT INTO contacts (phone_number, name, relation, notes)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(phone_number) DO UPDATE SET name = excluded.name, relation = excluded.relation, notes = excluded.notes
-        """,
-        (phone_number.strip(), name.strip(), relation.strip(), notes.strip()),
-    )
-    conn.commit()
+    with _lock, _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO contacts (phone_number, name, relation, notes)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(phone_number) DO UPDATE SET name = excluded.name, relation = excluded.relation, notes = excluded.notes
+            """,
+            (phone_number.strip(), name.strip(), relation.strip(), notes.strip()),
+        )
+        conn.commit()
 
 
 def delete_contact(contact_id: int) -> bool:
-with _lock, _connect() as conn:
-    cur = conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
-    conn.commit()
-return cur.rowcount > 0
+    with _lock, _connect() as conn:
+        cur = conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+        conn.commit()
+    return cur.rowcount > 0
