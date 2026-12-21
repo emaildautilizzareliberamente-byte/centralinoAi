@@ -14,14 +14,18 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from .audiosocket_server import AudioSocketManager
+from .audiosocket_server import AudioSocketManager, INCOMING_CALLER_MAP
 from .config import BASE_DIR, DB_PATH, RECORDINGS_DIR
 from .db import (
     delete_call,
+    delete_contact,
     get_call,
+    get_contact_by_phone,
     get_settings,
     init_db,
     list_calls,
+    list_contacts,
+    save_contact,
     update_settings,
 )
 from .sip_manager import get_sip_status, write_pjsip_config
@@ -69,13 +73,25 @@ class SettingsUpdate(BaseModel):
     gemini_voice: Optional[str] = None
     system_prompt: Optional[str] = None
     welcome_message: Optional[str] = None
-    vad_silence_duration_ms: Optional[int] = None
+    vad_silence_ms: Optional[int] = None
     paused: Optional[bool] = None
     sip_server: Optional[str] = None
     sip_username: Optional[str] = None
     sip_password: Optional[str] = None
     sip_port: Optional[str] = None
     sip_transport: Optional[str] = None
+
+
+class CallerRegister(BaseModel):
+    uuid: str
+    caller_id: str
+
+
+class ContactCreate(BaseModel):
+    phone_number: str
+    name: str
+    relation: Optional[str] = ""
+    notes: Optional[str] = ""
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -161,10 +177,29 @@ async def api_toggle_pause(paused: Optional[bool] = None):
     return {"ok": True, "paused": target}
 
 
-@app.post("/api/hangup")
-async def api_hangup():
-    ok = await audio_manager.hangup_active_call()
-    return {"ok": ok, "message": "Chiamata terminata" if ok else "Nessuna chiamata attiva"}
+@app.post("/api/register-caller")
+async def api_register_caller(payload: CallerRegister):
+    INCOMING_CALLER_MAP[payload.uuid] = payload.caller_id
+    return {"ok": True}
+
+
+@app.get("/api/contacts")
+async def api_get_contacts():
+    return list_contacts()
+
+
+@app.post("/api/contacts")
+async def api_save_contact(payload: ContactCreate):
+    save_contact(payload.phone_number, payload.name, payload.relation or "", payload.notes or "")
+    return {"ok": True}
+
+
+@app.delete("/api/contacts/{contact_id}")
+async def api_delete_contact(contact_id: int):
+    success = delete_contact(contact_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Contatto non trovato")
+    return {"ok": True}
 
 
 @app.get("/api/calls")

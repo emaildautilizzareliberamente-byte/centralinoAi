@@ -142,6 +142,7 @@
     <div class="tabs">
       <button class="tab active" onclick="openTab('live', this)">Live &amp; Controlli</button>
       <button class="tab" onclick="openTab('calls', this)">Archivio Chiamate</button>
+      <button class="tab" onclick="openTab('contacts', this)">Rubrica Contatti</button>
       <button class="tab" onclick="openTab('settings', this)">Impostazioni</button>
     </div>
 
@@ -282,6 +283,39 @@
         <button class="btn" onclick="saveSettings()">Salva impostazioni (senza riavvio)</button>
       </div>
     </section>
+
+    <!-- TAB RUBRICA CONTATTI -->
+    <section id="tab-contacts" class="panel">
+      <div class="card">
+        <h2>Aggiungi o Modifica Contatto (Riconoscimento Caller ID)</h2>
+        <form onsubmit="saveContact(event)">
+          <div class="grid-2">
+            <div class="field">
+              <label>Numero di telefono (es. +393331234567 o 081...)</label>
+              <input id="contact_phone" type="text" placeholder="+393331234567" required />
+            </div>
+            <div class="field">
+              <label>Nome (es. Marco)</label>
+              <input id="contact_name" type="text" placeholder="Nome del chiamante" required />
+            </div>
+            <div class="field">
+              <label>Relazione / Ruolo (es. Figlio, Medico, Amico)</label>
+              <input id="contact_relation" type="text" placeholder="Figlio / Figlia / Medico curante" />
+            </div>
+            <div class="field">
+              <label>Note aggiuntive (opzionale)</label>
+              <input id="contact_notes" type="text" placeholder="es. Chiama spesso la sera" />
+            </div>
+          </div>
+          <button type="submit" class="btn">Salva Contatto</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Rubrica Registrata</h2>
+        <div id="contactsList"><p style="color:var(--muted)">Caricamento contatti...</p></div>
+      </div>
+    </section>
   </main>
 
   <div id="toast" class="toast"></div>
@@ -303,6 +337,7 @@
       document.getElementById('tab-' + name).classList.add('active');
       btn.classList.add('active');
       if (name === 'calls') loadCalls();
+      if (name === 'contacts') loadContacts();
       if (name === 'settings') loadSettings();
     }
 
@@ -387,25 +422,80 @@
       previewAudio.play().catch(() => toast('Errore riproduzione anteprima'));
     }
 
-    async function loadCalls() {
-      const res = await fetch('/api/calls');
-      const calls = await res.json();
-      const box = document.getElementById('callsList');
-      if (!calls.length) {
-        box.innerHTML = '<p style="color:var(--muted)">Nessuna chiamata registrata.</p>';
+    async function loadContacts() {
+      const res = await fetch('/api/contacts');
+      const contacts = await res.json();
+      const box = document.getElementById('contactsList');
+      if (!contacts.length) {
+        box.innerHTML = '<p style="color:var(--muted)">Nessun contatto in rubrica.</p>';
         return;
       }
-      box.innerHTML = calls.map(c => `
-        <div class="call-item">
-          <div class="call-head">
-            <strong>${c.caller_id || 'Chiamante'} — ${new Date(c.started_at).toLocaleString('it-IT')}</strong>
-            <span class="call-meta">Durata: ${Math.round(c.duration_sec || 0)}s · Costo stimato: $${Number(c.estimated_cost_usd || 0).toFixed(4)}</span>
-          </div>
-          ${c.summary ? `<div class="call-summary"><b>Riassunto:</b> ${c.summary}</div>` : ''}
-          ${c.has_recording ? `<audio controls src="/api/calls/${c.id}/audio"></audio>` : '<span class="call-meta">Nessuna registrazione audio</span>'}
-          ${c.transcript ? `<details><summary>Mostra trascrizione completa</summary><pre class="tx">${c.transcript}</pre></details>` : ''}
-        </div>
-      `).join('');
+      box.innerHTML = `
+        <table style="width:100%;border-collapse:collapse;font-size:0.9rem;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border);text-align:left;">
+              <th style="padding:8px;">Numero</th>
+              <th style="padding:8px;">Nome</th>
+              <th style="padding:8px;">Relazione</th>
+              <th style="padding:8px;">Note</th>
+              <th style="padding:8px;text-align:right;">Azioni</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${contacts.map(c => `
+              <tr style="border-bottom:1px solid var(--border);">
+                <td style="padding:8px;font-family:monospace;">${c.phone_number}</td>
+                <td style="padding:8px;font-weight:600;">${c.name}</td>
+                <td style="padding:8px;">${c.relation || '-'}</td>
+                <td style="padding:8px;color:var(--muted);">${c.notes || '-'}</td>
+                <td style="padding:8px;text-align:right;">
+                  <button class="btn red" style="padding:4px 8px;font-size:0.75rem;" onclick="deleteContact(${c.id})">Elimina</button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    async function saveContact(event) {
+      event.preventDefault();
+      const payload = {
+        phone_number: document.getElementById('contact_phone').value.trim(),
+        name: document.getElementById('contact_name').value.trim(),
+        relation: document.getElementById('contact_relation').value.trim(),
+        notes: document.getElementById('contact_notes').value.trim(),
+      };
+      if (!payload.phone_number || !payload.name) {
+        toast('Inserisci numero e nome');
+        return;
+      }
+      const res = await fetch('/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        toast('Contatto salvato!');
+        document.getElementById('contact_phone').value = '';
+        document.getElementById('contact_name').value = '';
+        document.getElementById('contact_relation').value = '';
+        document.getElementById('contact_notes').value = '';
+        loadContacts();
+      } else {
+        toast('Errore salvataggio contatto (numero già esistente?)');
+      }
+    }
+
+    async function deleteContact(id) {
+      if (!confirm('Eliminare questo contatto?')) return;
+      const res = await fetch('/api/contacts/' + id, { method: 'DELETE' });
+      if (res.ok) {
+        toast('Contatto eliminato');
+        loadContacts();
+      } else {
+        toast('Errore eliminazione');
+      }
     }
 
     async function loadSettings() {
@@ -512,6 +602,8 @@
       recognition.start();
     }
 
+    loadContacts();
+    loadCalls();
     refreshStatus();
     setInterval(refreshStatus, 5000);
     connectWS();

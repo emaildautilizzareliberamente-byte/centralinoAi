@@ -33,6 +33,7 @@ class GeminiLiveSession:
         on_audio: Callable[[bytes], Awaitable[None]],
         on_interrupted: Callable[[], Awaitable[None]],
         on_transcript: Callable[[str, str], Awaitable[None]],
+        caller_info: Optional[dict] = None,
     ):
         self.api_key = api_key
         self.model = model if model.startswith("models/") else f"models/{model}"
@@ -40,6 +41,7 @@ class GeminiLiveSession:
         self.system_prompt = system_prompt
         self.welcome_message = welcome_message
         self.vad_silence_ms = max(800, min(3000, int(vad_silence_ms or 1500)))
+        self.caller_info = caller_info
 
         self.on_audio = on_audio
         self.on_interrupted = on_interrupted
@@ -73,6 +75,15 @@ class GeminiLiveSession:
             f"CONTESTO TEMPORALE ATTUALE: Oggi è {data_ora_it}. "
             f"Se l'utente chiede che ore sono o che giorno è oggi, rispondi basandoti su questo orario italiano."
         )
+        if self.caller_info:
+            c_name = self.caller_info.get("name", "Sconosciuto")
+            c_rel = self.caller_info.get("relation", "")
+            c_phone = self.caller_info.get("phone_number", "")
+            rel_str = f" ({c_rel})" if c_rel else ""
+            full_instruction += (
+                f"\n\nINFORMAZIONE CHIUDENTE SUL CHIAMANTE: Questa chiamata proviene da {c_name}{rel_str} (Numero: {c_phone}). "
+                f"Riconoscilo e saluta cordialmente per nome non appena rispondi al telefono."
+            )
 
         setup: dict = {
             "model": self.model,

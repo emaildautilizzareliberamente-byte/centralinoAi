@@ -15,7 +15,14 @@ from .config import (
     COST_PER_MIN_OUTPUT_AUDIO,
     RECORDINGS_DIR,
 )
-from .db import add_transcript_entry, create_call, finish_call, get_call_transcript, get_settings
+from .db import (
+    add_transcript_entry,
+    create_call,
+    finish_call,
+    get_call_transcript,
+    get_contact_by_phone,
+    get_settings,
+)
 from .gemini_live import GeminiLiveSession
 from .summarizer import generate_call_summary
 
@@ -26,7 +33,7 @@ MSG_UUID = 0x01
 MSG_AUDIO = 0x10
 MSG_ERROR = 0xFF
 
-FRAME_BYTES_8K = 320  # 20 ms @ 8 kHz, 16-bit mono
+INCOMING_CALLER_MAP: Dict[str, str] = {}
 FRAME_INTERVAL_SEC = 0.02
 JITTER_PREBUFFER_BYTES = FRAME_BYTES_8K * 4  # 80 ms jitter buffer per evitare scatti
 
@@ -125,7 +132,28 @@ class AudioSocketManager:
             return
 
         call_id = str(uuid.uuid4())
+        caller_phone = "sconosciuto"
+        caller_info = None
+
+        try:
+            header = await asyncio.wait_for(reader.readexactly(3), timeout=5.0)
+            msg_type, length = struct.unpack("!BH", header)
+            payload = await reader.readexactly(length) if length > 0 else b""
+            if msg_type == MSG_UUID and len(payload) == 16:
+                uuid_str = str(uuid.UUID(bytes=payload))
+                call_id = uuid_str
+                caller_phone = INCOMING_CALLER_MAP.pop(uuid_str, "sconosciuto")
+                logger.info("AudioSocket UUID: %s, Caller ID: %s", uuid_str, caller_phone)
+
+                contact = get_contact_by_phone(caller_phone)
+                if contact:
+                    caller_info = contact
+                    caller_phone = f"{contact['name']} ({contact['relation']})" if contact.get('relation') else contact['name']
+        except Exception as exc:
+            logger.warning("Errore lettura UUID AudioSocket iniziale: %s", exc)
+
         call = ActiveCall(call_id, writer)
+        call.caller_id = caller_phone
         self.active_calls[call_id] = call
         create_call(call_id, caller_id=call.caller_id, recording_path=str(call.recorder.path))
 
@@ -166,6 +194,7 @@ class AudioSocketManager:
             on_audio=on_gemini_audio,
             on_interrupted=on_interrupted,
             on_transcript=on_transcript,
+            caller_info=caller_info,
         )
         call.gemini = gemini
 
