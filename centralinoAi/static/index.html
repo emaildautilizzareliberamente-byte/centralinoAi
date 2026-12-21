@@ -429,6 +429,46 @@
       previewAudio.play().catch(() => toast('Errore riproduzione anteprima'));
     }
 
+    async function loadCalls() {
+      try {
+        const res = await fetch('/api/calls');
+        const calls = await res.json();
+        const box = document.getElementById('callsList');
+        if (!calls.length) {
+          if (box) box.innerHTML = '<p style="color:var(--muted)">Nessuna chiamata registrata.</p>';
+          return;
+        }
+        if (box) {
+          box.innerHTML = `
+            <table style="width:100%;border-collapse:collapse;font-size:0.9rem;">
+              <thead>
+                <tr style="border-bottom:2px solid var(--border);text-align:left;">
+                  <th style="padding:8px;">Data/Ora</th>
+                  <th style="padding:8px;">Chiamante</th>
+                  <th style="padding:8px;">Durata</th>
+                  <th style="padding:8px;text-align:right;">Registrazione</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${calls.map(c => `
+                  <tr style="border-bottom:1px solid var(--border);">
+                    <td style="padding:8px;font-family:monospace;">${new Date(c.timestamp * 1000).toLocaleString()}</td>
+                    <td style="padding:8px;font-weight:600;">${c.caller_id || 'Sconosciuto'}</td>
+                    <td style="padding:8px;">${c.duration_sec || 0}s</td>
+                    <td style="padding:8px;text-align:right;">
+                      ${c.has_recording ? `<audio controls src="/api/recording/${c.call_id}" style="height:32px;"></audio>` : 'Nessuna'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          `;
+        }
+      } catch (err) {
+        console.error('Errore loadCalls:', err);
+      }
+    }
+
     async function loadContacts() {
       const res = await fetch('/api/contacts');
       const contacts = await res.json();
