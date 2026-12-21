@@ -201,7 +201,7 @@ class AudioSocketManager:
             if call.should_hangup:
                 return
             call.should_hangup = True
-            logger.info(">>> CHIUSURA CHIAMATA IN CORSO (Saluto: %s) <<<", farewell_message)
+            logger.info(">>> RICHIESTA HANGUP IMPOSTATA (Saluto: %s) <<<", farewell_message)
             if farewell_message:
                 add_transcript_entry(call_id, "Gemini", farewell_message)
                 await self.broadcast_event({
@@ -210,37 +210,9 @@ class AudioSocketManager:
                     "speaker": "Gemini",
                     "text": farewell_message,
                 })
-            asyncio.create_task(check_turn_completion())
 
         async def on_turn_complete() -> None:
             call.turn_complete = True
-
-        async def check_turn_completion() -> None:
-            """Attende che il turno corrente di Gemini termini (turnComplete) e che il buffer audio sia vuoto."""
-            start_wait = time.time()
-            while not call.turn_complete and not call.closed and (time.time() - start_wait < 10.0):
-                await asyncio.sleep(0.1)
-            
-            # Attendi che il buffer di output si svuoti completamente (playout completato)
-            while len(call.out_buffer) > 0 and not call.closed:
-                await asyncio.sleep(0.05)
-
-            # Tail buffer di sicurezza per il Jitter Buffer di Asterisk/SIP (400ms)
-            await asyncio.sleep(0.4)
-
-            # Bip finale di chiusura
-            beep = generate_beep_pcm8k(880, 300)
-            async with call.out_lock:
-                call.out_buffer.extend(beep)
-            await asyncio.sleep(0.4)
-
-            call.request_hangup()
-            try:
-                writer.write(struct.pack("!BH", MSG_TERMINATE, 0))
-                await writer.drain()
-                writer.close()
-            except Exception:
-                pass
 
         gemini = GeminiLiveSession(
             api_key=api_key,
@@ -351,10 +323,25 @@ class AudioSocketManager:
                             call.buffering = True
                         else:
                             call.buffering = True
+                    current_buf_len = len(call.out_buffer)
 
                 frame = chunk if chunk is not None else silence_frame
                 call.writer.write(struct.pack("!BH", MSG_AUDIO, len(frame)) + frame)
                 await call.writer.drain()
+
+                # Verifica se siamo pronti per la chiusura pulita (should_hangup == True, turn_complete == True, buffer vuoto)
+                if call.should_hangup and call.turn_complete and current_buf_len == 0 and chunk is None:
+                    logger.info("Condizioni di graceful hangup soddisfatte (should_hangup + turn_complete + buffer vuoto). Attesa margine sicurezza e chiusura.")
+                    await asyncio.sleep(0.8)
+                    call.request_hangup()
+                    try:
+                        call.writer.write(struct.pack("!BH", MSG_TERMINATE, 0))
+                        await call.writer.drain()
+                        call.writer.close()
+                        await call.writer.wait_closed()
+                    except Exception:
+                        pass
+                    break
 
                 next_tick += FRAME_INTERVAL_SEC
                 delay = next_tick - time.monotonic()
