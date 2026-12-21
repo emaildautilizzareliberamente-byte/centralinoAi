@@ -343,42 +343,48 @@
     }
 
     async function refreshStatus() {
-      const res = await fetch('/api/status');
-      const data = await res.json();
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
 
-      const sipDot = document.getElementById('sipDot');
-      sipDot.className = 'dot ' + (data.sip.connected ? 'green' : 'amber');
-      document.getElementById('sipText').textContent = 'SIP: ' + data.sip.state;
+        const sipDot = document.getElementById('sipDot');
+        if (sipDot) sipDot.className = 'dot ' + (data.sip && data.sip.connected ? 'green' : 'amber');
+        const sipText = document.getElementById('sipText');
+        if (sipText && data.sip) sipText.textContent = 'SIP: ' + data.sip.state;
 
-      const apiDot = document.getElementById('apiDot');
-      apiDot.className = 'dot ' + (data.api_key_configured ? 'green' : 'red');
-      document.getElementById('apiText').textContent = data.api_key_configured ? 'API Key: OK' : 'API Key: mancante';
+        const apiDot = document.getElementById('apiDot');
+        if (apiDot) apiDot.className = 'dot ' + (data.api_key_configured ? 'green' : 'red');
+        const apiText = document.getElementById('apiText');
+        if (apiText) apiText.textContent = data.api_key_configured ? 'API Key: OK' : 'API Key: mancante';
 
-      const callDot = document.getElementById('callDot');
-      const btnHangup = document.getElementById('btnHangup');
-      if (data.active_call) {
-        callDot.className = 'dot green';
-        document.getElementById('callText').textContent = `In chiamata (${data.active_call.duration_sec}s)`;
-        btnHangup.disabled = false;
-      } else {
-        callDot.className = 'dot';
-        document.getElementById('callText').textContent = 'Nessuna chiamata';
-        btnHangup.disabled = true;
-      }
+        const callDot = document.getElementById('callDot');
+        const btnHangup = document.getElementById('btnHangup');
+        if (data.active_call) {
+          if (callDot) callDot.className = 'dot green';
+          const callText = document.getElementById('callText');
+          if (callText) callText.textContent = `In chiamata (${data.active_call.duration_sec}s)`;
+          if (btnHangup) btnHangup.disabled = false;
+        } else {
+          if (callDot) callDot.className = 'dot';
+          const callText = document.getElementById('callText');
+          if (callText) callText.textContent = 'Nessuna chiamata';
+          if (btnHangup) btnHangup.disabled = true;
+        }
 
-      isPaused = data.paused;
-      const quickVoice = document.getElementById('quick_voice');
-      if (quickVoice && data.voice) quickVoice.value = data.voice;
-      const pauseBadge = document.getElementById('pauseBadge');
-      const btnPause = document.getElementById('btnPause');
-      if (isPaused) {
-        pauseBadge.textContent = 'In pausa';
-        pauseBadge.style.color = 'var(--amber)';
-        btnPause.textContent = 'Riprendi centralino';
-      } else {
-        pauseBadge.textContent = 'Attivo';
-        pauseBadge.style.color = 'var(--green)';
-        btnPause.textContent = 'Metti in pausa centralino';
+        isPaused = data.paused;
+        const quickVoice = document.getElementById('quick_voice');
+        if (quickVoice && data.voice) quickVoice.value = data.voice;
+        const pauseBadge = document.getElementById('pauseBadge');
+        const btnPause = document.getElementById('btnPause');
+        if (isPaused) {
+          if (pauseBadge) { pauseBadge.textContent = 'In pausa'; pauseBadge.style.color = 'var(--amber)'; }
+          if (btnPause) btnPause.textContent = 'Riprendi centralino';
+        } else {
+          if (pauseBadge) { pauseBadge.textContent = 'Attivo'; pauseBadge.style.color = 'var(--green)'; }
+          if (btnPause) btnPause.textContent = 'Metti in pausa centralino';
+        }
+      } catch (err) {
+        console.error('Errore refreshStatus:', err);
       }
     }
 
