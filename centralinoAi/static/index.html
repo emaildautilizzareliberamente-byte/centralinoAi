@@ -453,7 +453,10 @@
                 ${calls.map(c => `
                   <tr style="border-bottom:1px solid var(--border);">
                     <td style="padding:8px;font-family:monospace;">${new Date(c.timestamp * 1000).toLocaleString()}</td>
-                    <td style="padding:8px;font-weight:600;">${c.caller_id || 'Sconosciuto'}</td>
+                    <td style="padding:8px;font-weight:600;">
+                      ${c.caller_id || 'Sconosciuto'}
+                      ${c.caller_id && c.caller_id !== 'Sconosciuto' ? `<button class="btn secondary" style="padding:2px 6px;font-size:0.7rem;margin-left:8px;" onclick="promptSaveContact('${c.caller_id.replace(/'/g, "\\'")}')">Salva in rubrica</button>` : ''}
+                    </td>
                     <td style="padding:8px;">${c.duration_sec || 0}s</td>
                     <td style="padding:8px;text-align:right;">
                       ${c.has_recording ? `<audio controls src="/api/recording/${c.call_id}" style="height:32px;"></audio>` : 'Nessuna'}
@@ -467,6 +470,24 @@
       } catch (err) {
         console.error('Errore loadCalls:', err);
       }
+    }
+
+    function promptSaveContact(phone) {
+      const name = prompt('Nome del contatto per ' + phone + ':', '');
+      if (!name) return;
+      const relation = prompt('Relazione / Ruolo (es. Figlio, Medico):', '');
+      fetch('/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone_number: phone, name: name, relation: relation || '', notes: '' })
+      }).then(res => {
+        if (res.ok) {
+          toast('Contatto salvato con successo!');
+          loadContacts();
+        } else {
+          toast('Errore salvataggio contatto');
+        }
+      });
     }
 
     async function loadContacts() {
