@@ -75,7 +75,9 @@ class GeminiLiveSession:
         full_instruction = (
             f"{self.system_prompt}\n\n"
             f"CONTESTO TEMPORALE ATTUALE: Oggi è {data_ora_it}. "
-            f"Se l'utente chiede che ore sono o che giorno è oggi, rispondi basandoti su questo orario italiano."
+            f"Se l'utente chiede che ore sono o che giorno è oggi, rispondi basandoti su questo orario italiano.\n\n"
+            f"STRUMENTI DISPONIBILI:\n"
+            f"- Hai a disposizione lo strumento `hangup_call`. DEVI usarlo immediatamente (chiamando la funzione) non appena l'utente saluta per chiudere la conversazione (es. 'ciao', 'arrivederci', 'buonanotte') oppure quando chiede esplicitamente di riattaccare o chiudere la chiamata."
         )
         if self.caller_info:
             c_name = self.caller_info.get("name", "Sconosciuto")
