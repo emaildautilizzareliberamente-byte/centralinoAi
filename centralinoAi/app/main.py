@@ -10,8 +10,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from .audiosocket_server import AudioSocketManager, INCOMING_CALLER_MAP
@@ -212,7 +212,7 @@ async def api_list_calls(limit: int = 100):
 
 
 @app.get("/api/calls/{call_id}/audio")
-async def api_call_audio(call_id: str):
+async def api_call_audio(call_id: str, request: Request):
     call = get_call(call_id)
     if not call:
         raise HTTPException(status_code=404, detail="Chiamata non trovata")
@@ -222,7 +222,61 @@ async def api_call_audio(call_id: str):
         rec_path = RECORDINGS_DIR / f"{call_id}.wav"
     if not rec_path.exists():
         raise HTTPException(status_code=404, detail="Registrazione audio non trovata")
-    return FileResponse(str(rec_path), media_type="audio/wav", filename=f"{call_id}.wav")
+
+    file_size = rec_path.stat().st_size
+    range_header = request.headers.get("range")
+
+    if range_header:
+        try:
+            bytes_range = range_header.replace("bytes=", "").split("-")
+            start = int(bytes_range[0]) if bytes_range[0] else 0
+            end = int(bytes_range[1]) if len(bytes_range) > 1 and bytes_range[1] else file_size - 1
+            if start >= file_size:
+                return Response(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
+            end = min(end, file_size - 1)
+            chunk_size = (end - start) + 1
+
+            def iter_file():
+                with open(rec_path, "rb") as f:
+                    f.seek(start)
+                    remaining = chunk_size
+                    while remaining > 0:
+                        chunk_to_read = min(remaining, 65536)
+                        data = f.read(chunk_to_read)
+                        if not data:
+                            break
+                        remaining -= len(data)
+                        yield data
+
+            return StreamingResponse(
+                iter_file(),
+                status_code=206,
+                headers={
+                    "Content-Range": f"bytes {start}-{end}/{file_size}",
+                    "Accept-Ranges": "bytes",
+                    "Content-Length": str(chunk_size),
+                    "Content-Type": "audio/wav",
+                },
+            )
+        except Exception:
+            pass
+
+    def iter_full_file():
+        with open(rec_path, "rb") as f:
+            while True:
+                data = f.read(65536)
+                if not data:
+                    break
+                yield data
+
+    return StreamingResponse(
+        iter_full_file(),
+        headers={
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(file_size),
+            "Content-Type": "audio/wav",
+        },
+    )
 
 
 @app.delete("/api/calls/{call_id}")
