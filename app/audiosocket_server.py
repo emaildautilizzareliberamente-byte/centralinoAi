@@ -23,6 +23,7 @@ from .db import (
     get_call_transcript,
     get_contact_by_phone,
     get_settings,
+    save_contact,
 )
 from .gemini_live import GeminiLiveSession
 from .summarizer import generate_call_summary
@@ -222,6 +223,18 @@ class AudioSocketManager:
         async def on_turn_complete() -> None:
             call.turn_complete = True
 
+        async def on_save_contact(name: str, relation: str = "") -> None:
+            if call.caller_id and call.caller_id != "sconosciuto":
+                save_contact(call.caller_id, name, relation=relation)
+                logger.info("Contatto salvato/aggiornato da Gemini: numero=%s, nome=%s, relazione=%s", call.caller_id, name, relation)
+                await self.broadcast_event({
+                    "type": "transcript",
+                    "call_id": call_id,
+                    "speaker": "Sistema",
+                    "text": f"Contatto salvato in rubrica: {name} ({relation or 'Contatto'}) - {call.caller_id}",
+                })
+                add_transcript_entry(call_id, "Sistema", f"Contatto salvato in rubrica: {name} ({relation or 'Contatto'}) - {call.caller_id}")
+
         gemini = GeminiLiveSession(
             api_key=api_key,
             model=settings.get("gemini_live_model", "gemini-4-live"),
@@ -235,6 +248,7 @@ class AudioSocketManager:
             caller_info=caller_info,
             on_hangup=on_hangup,
             on_turn_complete=on_turn_complete,
+            on_save_contact=on_save_contact,
         )
         call.gemini = gemini
 

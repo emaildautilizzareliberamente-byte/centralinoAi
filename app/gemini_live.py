@@ -36,6 +36,7 @@ class GeminiLiveSession:
         caller_info: Optional[dict] = None,
         on_hangup: Optional[Callable[[Optional[str]], Awaitable[None]]] = None,
         on_turn_complete: Optional[Callable[[], Awaitable[None]]] = None,
+        on_save_contact: Optional[Callable[[str, str], Awaitable[None]]] = None,
     ):
         self.api_key = api_key
         self.model = model if model.startswith("models/") else f"models/{model}"
@@ -49,6 +50,7 @@ class GeminiLiveSession:
         self.on_transcript = on_transcript
         self.on_hangup = on_hangup
         self.on_turn_complete = on_turn_complete
+        self.on_save_contact = on_save_contact
 
         self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._running = False
@@ -77,10 +79,9 @@ class GeminiLiveSession:
             f"{self.system_prompt}\n\n"
             f"CONTESTO TEMPORALE ATTUALE: Oggi è {data_ora_it}. "
             f"Se l'utente chiede che ore sono o che giorno è oggi, rispondi basandoti su questo orario italiano.\n\n"
-            f"REGOLE TASSATIVE PER LA CHIUSURA DELLA CHIAMATA:\n"
-            f"Quando la conversazione è terminata o l'utente saluta (es. 'arrivederci', 'ciao', 'grazie, buonanotte', 'chiudi'), devi:\n"
-            f"1. Pronunciare sempre una risposta vocale di saluto cordiale all'utente.\n"
-            f"2. Chiamare SUBITO lo strumento `hangup_call()` per terminare la chiamata. Non esitare."
+            f"REGOLE TASSATIVE:\n"
+            f"1. CHIUSURA CHIAMATA: Quando la conversazione è terminata o l'utente saluta (es. 'arrivederci', 'ciao', 'grazie, buonanotte', 'chiudi'), pronuncia sempre una risposta vocale di saluto cordiale e chiama SUBITO lo strumento `hangup_call()`.\n"
+            f"2. SALVATAGGIO CONTATTO: Se l'utente si presenta dicendo il proprio nome o cognome (es. 'Mi chiamo Mario Rossi', 'Sono Anna'), chiama SUBITO la funzione `save_contact(name=...)` per memorizzare il suo nome in rubrica."
         )
         if self.caller_info:
             c_name = self.caller_info.get("name", "Sconosciuto")
@@ -111,14 +112,34 @@ class GeminiLiveSession:
                 "parts": [{"text": full_instruction}],
             },
             "tools": [{
-                "functionDeclarations": [{
-                    "name": "hangup_call",
-                    "description": "Termina e chiude la telefonata in corso. Usalo subito dopo aver salutato l'utente quando la conversazione è terminata.",
-                    "parameters": {
-                        "type": "OBJECT",
-                        "properties": {}
+                "functionDeclarations": [
+                    {
+                        "name": "hangup_call",
+                        "description": "Termina e chiude la telefonata in corso. Usalo subito dopo aver salutato l'utente quando la conversazione è terminata.",
+                        "parameters": {
+                            "type": "OBJECT",
+                            "properties": {}
+                        }
+                    },
+                    {
+                        "name": "save_contact",
+                        "description": "Salva o aggiorna il nome del chiamante in rubrica. Usalo quando l'utente si presenta dicendo come si chiama (es. 'Mi chiamo Mario Rossi').",
+                        "parameters": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "name": {
+                                    "type": "STRING",
+                                    "description": "Il nome e cognome o nome fornito dal chiamante."
+                                },
+                                "relation": {
+                                    "type": "STRING",
+                                    "description": "Eventuale relazione o qualifica (es. Cliente, Fornitore, Amico), opzionale."
+                                }
+                            },
+                            "required": ["name"]
+                        }
                     }
-                }]
+                ]
             }],
             "realtimeInputConfig": {
                 "automaticActivityDetection": {
@@ -234,6 +255,24 @@ class GeminiLiveSession:
                         "toolResponse": {
                             "functionResponses": [{
                                 "response": {"output": {"success": True}},
+                                "id": fn_id,
+                                "name": fn_name,
+                            }]
+                        }
+                    }
+                    if self._ws:
+                        await self._ws.send(json.dumps(resp_msg))
+                elif fn_name == "save_contact":
+                    fn_args = fc.get("args", {})
+                    contact_name = fn_args.get("name", "")
+                    contact_relation = fn_args.get("relation", "")
+                    logger.info(">>> GEMINI HA INVOCATO save_contact(name='%s', relation='%s')! <<<", contact_name, contact_relation)
+                    if self.on_save_contact and contact_name:
+                        await self.on_save_contact(contact_name, contact_relation)
+                    resp_msg = {
+                        "toolResponse": {
+                            "functionResponses": [{
+                                "response": {"output": {"success": True, "saved_name": contact_name}},
                                 "id": fn_id,
                                 "name": fn_name,
                             }]
