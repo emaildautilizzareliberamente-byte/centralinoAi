@@ -675,7 +675,8 @@
       document.body.classList.toggle('dark');
       const isDark = document.body.classList.contains('dark');
       localStorage.setItem('darkMode', isDark ? '1' : '0');
-      document.getElementById('btnDark').textContent = isDark ? '☀️ Tema Chiaro' : '🌙 Tema Scuro';
+      const btn = document.getElementById('btnDark');
+      if (btn) btn.textContent = isDark ? '☀️ Tema Chiaro' : '🌙 Tema Scuro';
     }
 
     if (localStorage.getItem('darkMode') === '1') {
@@ -683,7 +684,8 @@
       const btn = document.getElementById('btnDark');
       if (btn) btn.textContent = '☀️ Tema Chiaro';
     }
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    function startDictation(fieldId) {
       if (!SpeechRecognition) {
         toast('Riconoscimento vocale non supportato da questo browser.');
         return;
