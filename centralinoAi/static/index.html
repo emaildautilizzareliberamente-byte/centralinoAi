@@ -480,7 +480,7 @@
                     </td>
                     <td style="padding:8px;">${c.duration_sec || 0}s</td>
                     <td style="padding:8px;text-align:right;">
-                      ${c.has_recording ? `<audio controls src="/api/recording/${c.call_id}" style="height:32px;"></audio>` : 'Nessuna'}
+                      ${c.has_recording ? `<audio controls src="/api/calls/${c.call_id}/audio" style="height:32px;"></audio>` : 'Nessuna'}
                     </td>
                   </tr>
                 `).join('')}
