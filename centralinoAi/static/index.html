@@ -19,6 +19,19 @@
       --red: #dc2626;
       --radius: 12px;
     }
+    body.dark {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #334155;
+      --border: #475569;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -78,6 +91,7 @@
     button.btn.red { background: var(--red); color: #fff; }
     button.btn.secondary { background: var(--surface-2); border-color: var(--border); color: var(--text); }
     button.btn.secondary:hover { background: #e2e8f0; }
+    body.dark button.btn.secondary:hover { background: #475569; }
     button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
     .transcript-box {
@@ -85,9 +99,12 @@
       padding: 14px; min-height: 220px; max-height: 360px; overflow-y: auto;
       display: flex; flex-direction: column; gap: 10px; font-size: 0.92rem;
     }
+    body.dark .transcript-box { background: #0f172a; }
     .msg { padding: 10px 14px; border-radius: 8px; max-width: 85%; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
     .msg.user { background: #eff6ff; align-self: flex-start; border-left: 3px solid var(--accent); border: 1px solid #dbeafe; }
+    body.dark .msg.user { background: #1e3a8a; border-color: #1d4ed8; }
     .msg.assistant { background: #f0fdf4; align-self: flex-end; border-right: 3px solid var(--green); border: 1px solid #dcfce7; }
+    body.dark .msg.assistant { background: #064e3b; border-color: #047857; }
     .msg small { display: block; color: var(--muted); font-size: 0.72rem; margin-bottom: 3px; font-weight: 600; }
 
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
@@ -97,6 +114,7 @@
       color: var(--text); border-radius: 8px; padding: 10px 12px; font-size: 0.92rem;
       font-family: inherit;
     }
+    body.dark input, body.dark textarea, body.dark select { background: #1e293b; color: var(--text); }
     input:focus, textarea:focus, select:focus {
       outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
     }
@@ -116,6 +134,7 @@
       background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
       padding: 10px; margin-top: 6px; white-space: pre-wrap; font-size: 0.84rem; color: var(--text);
     }
+    body.dark pre.tx { background: #1e293b; }
     .toast {
       position: fixed; bottom: 20px; right: 20px; background: var(--surface);
       border: 1px solid var(--accent); color: var(--text); padding: 12px 18px;
@@ -132,6 +151,7 @@
       </div>
     </div>
     <div class="badges">
+      <button class="btn secondary" onclick="toggleDarkMode()" id="btnDark" style="padding: 5px 12px; font-size: 0.8rem;">🌙 Tema Scuro</button>
       <div class="badge"><span id="sipDot" class="dot"></span><span id="sipText">SIP: verifica...</span></div>
       <div class="badge"><span id="apiDot" class="dot"></span><span id="apiText">API Key: ...</span></div>
       <div class="badge"><span id="callDot" class="dot"></span><span id="callText">Nessuna chiamata</span></div>
@@ -651,7 +671,18 @@
       };
     }
 
-    function startDictation(fieldId) {
+    function toggleDarkMode() {
+      document.body.classList.toggle('dark');
+      const isDark = document.body.classList.contains('dark');
+      localStorage.setItem('darkMode', isDark ? '1' : '0');
+      document.getElementById('btnDark').textContent = isDark ? '☀️ Tema Chiaro' : '🌙 Tema Scuro';
+    }
+
+    if (localStorage.getItem('darkMode') === '1') {
+      document.body.classList.add('dark');
+      const btn = document.getElementById('btnDark');
+      if (btn) btn.textContent = '☀️ Tema Chiaro';
+    }
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRecognition) {
         toast('Riconoscimento vocale non supportato da questo browser.');
