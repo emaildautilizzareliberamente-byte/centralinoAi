@@ -79,9 +79,9 @@ class GeminiLiveSession:
             f"{self.system_prompt}\n\n"
             f"CONTESTO TEMPORALE ATTUALE: Oggi è {data_ora_it}. "
             f"Se l'utente chiede che ore sono o che giorno è oggi, rispondi basandoti su questo orario italiano.\n\n"
-            f"REGOLE TASSATIVE:\n"
+            f"REGOLE TASSATIVE E INVIOLABILI:\n"
             f"1. CHIUSURA CHIAMATA: Quando la conversazione è terminata o l'utente saluta (es. 'arrivederci', 'ciao', 'grazie, buonanotte', 'chiudi'), pronuncia sempre una risposta vocale di saluto cordiale e chiama SUBITO lo strumento `hangup_call()`.\n"
-            f"2. SALVATAGGIO CONTATTO: Se l'utente si presenta dicendo il proprio nome o cognome (es. 'Mi chiamo Mario Rossi', 'Sono Anna'), chiama SUBITO la funzione `save_contact(name=...)` per memorizzare il suo nome in rubrica."
+            f"2. SALVATAGGIO OBBLIGATORIO CONTATTO (FUNCTION CALLING): Appena l'utente dice il suo nome (es. 'Mi chiamo Patrizio', 'Sono Maria', 'Mi chiamo Maurizio'), TU DEVI OBBLIGATORIAMENTE E IMMEDIATAMENTE INVOCARE LA FUNZIONE `save_contact(name='...')` passando il nome estratto prima o contemporaneamente alla risposta vocale. Non limitarti a salutarlo a voce: devi SEMPRE chiamare la funzione `save_contact` ogni volta che l'utente rivela il proprio nome."
         )
         if self.caller_info:
             c_name = self.caller_info.get("name", "Sconosciuto")
