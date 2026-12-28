@@ -355,13 +355,15 @@ class AudioSocketManager:
                     current_buf_len = len(call.out_buffer)
 
                 if chunk is not None:
-                    # Miscela un leggerissimo sottofondo ambientale (rumore office a -32dB) solo quando l'IA parla
+                    # Miscela un sottofondo ambientale percettibile e naturale
                     samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
                     amb_noise = ambiance.get_chunk(num_samples_per_frame)
-                    mixed = samples + (amb_noise * 0.08)
+                    mixed = samples + (amb_noise * 0.35)
                     frame = np.clip(mixed, -32768, 32767).astype(np.int16).tobytes()
                 else:
-                    frame = silence_frame
+                    # Invia rumore di fondo anche durante le pause per continuità ambientale
+                    amb_noise = ambiance.get_chunk(num_samples_per_frame)
+                    frame = np.clip(amb_noise * 0.25, -32768, 32767).astype(np.int16).tobytes()
 
                 call.writer.write(struct.pack("!BH", MSG_AUDIO, len(frame)) + frame)
                 await call.writer.drain()
