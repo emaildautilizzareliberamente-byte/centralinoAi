@@ -150,6 +150,13 @@ async def api_update_settings(payload: SettingsUpdate):
 
     new_settings = update_settings(updates)
 
+    if "ambiance_environment" in updates:
+        env_name = updates["ambiance_environment"]
+        for call in audio_manager.active_calls.values():
+            if call.ambiance:
+                call.ambiance.set_environment(env_name)
+                logger.info("Ambiente sonoro aggiornato live via API: %s", env_name)
+
     sip_result = None
     if any(k.startswith("sip_") for k in updates):
         ok, msg = write_pjsip_config(
