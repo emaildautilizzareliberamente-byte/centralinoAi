@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Awaitable, Callable, Dict, Optional
 
-from .audio_utils import CallRecorder, StreamDownsampler24to8, resample_pcm16
+from .audio_utils import CallRecorder, OfficeAmbianceGenerator, StreamDownsampler24to8, resample_pcm16
 from .config import (
     AUDIOSOCKET_HOST,
     AUDIOSOCKET_PORT,
@@ -326,10 +326,13 @@ class AudioSocketManager:
     async def _playback_loop(self, call: ActiveCall) -> None:
         """Invia frame audio 8 kHz regolari da 20 ms verso Asterisk con jitter buffer e clock fisso."""
         silence_frame = b"\x00" * FRAME_BYTES_8K
+        ambiance = OfficeAmbianceGenerator(sample_rate=8000, duration_sec=10)
+        num_samples_per_frame = FRAME_BYTES_8K // 2
         next_tick = time.monotonic()
         try:
             while not call.closed:
                 chunk = None
+                is_ai_speaking = False
                 async with call.out_lock:
                     buf_len = len(call.out_buffer)
                     if call.buffering:
@@ -339,15 +342,25 @@ class AudioSocketManager:
                         if buf_len >= FRAME_BYTES_8K:
                             chunk = bytes(call.out_buffer[:FRAME_BYTES_8K])
                             del call.out_buffer[:FRAME_BYTES_8K]
+                            is_ai_speaking = True
                         elif buf_len > 0:
                             chunk = bytes(call.out_buffer).ljust(FRAME_BYTES_8K, b"\x00")
                             call.out_buffer.clear()
                             call.buffering = True
+                            is_ai_speaking = True
                         else:
                             call.buffering = True
                     current_buf_len = len(call.out_buffer)
 
-                frame = chunk if chunk is not None else silence_frame
+                if chunk is not None:
+                    # Miscela un leggerissimo sottofondo ambientale (rumore office a -32dB) solo quando l'IA parla
+                    samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
+                    amb_noise = ambiance.get_chunk(num_samples_per_frame)
+                    mixed = samples + (amb_noise * 0.08)
+                    frame = np.clip(mixed, -32768, 32767).astype(np.int16).tobytes()
+                else:
+                    frame = silence_frame
+
                 call.writer.write(struct.pack("!BH", MSG_AUDIO, len(frame)) + frame)
                 await call.writer.drain()
 

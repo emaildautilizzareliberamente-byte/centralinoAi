@@ -93,3 +93,27 @@ class CallRecorder:
             self._closed = True
             self._wav.close()
 
+
+class OfficeAmbianceGenerator:
+    """Generatore di rumore di fondo per ufficio (room tone) continuo e naturale."""
+
+    def __init__(self, sample_rate: int = 8000, duration_sec: int = 10):
+        self.sample_rate = sample_rate
+        total_samples = sample_rate * duration_sec
+        np.random.seed(123)
+        white = np.random.normal(0, 1500, size=total_samples)
+        sos = butter(2, 600.0, btype="low", fs=sample_rate, output="sos")
+        self.buffer = sosfilt(sos, white).astype(np.float32)
+        self.index = 0
+
+    def get_chunk(self, num_samples: int) -> np.ndarray:
+        if self.index + num_samples <= len(self.buffer):
+            chunk = self.buffer[self.index : self.index + num_samples]
+            self.index += num_samples
+        else:
+            overflow = (self.index + num_samples) - len(self.buffer)
+            chunk = np.concatenate([self.buffer[self.index :], self.buffer[:overflow]])
+            self.index = overflow
+        return chunk
+
+
