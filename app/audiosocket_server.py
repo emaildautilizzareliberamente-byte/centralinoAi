@@ -349,19 +349,15 @@ class AudioSocketManager:
                     current_buf_len = len(call.out_buffer)
 
                 frame = chunk if chunk is not None else silence_frame
-                # Miscela un leggero sottofondo ambientale (Office Ambiance) per realismo (mixing a volume molto basso)
+                # Miscela un leggero sottofondo ambientale (Office Ambiance) solo quando l'assistente sta effettivamente parlando (chunk != None)
                 if chunk is not None:
                     amb_chunk = call.ambiance.get_chunk(FRAME_BYTES_8K)
                     samples_voice = np.frombuffer(frame, dtype=np.int16).astype(np.float32)
                     samples_amb = np.frombuffer(amb_chunk, dtype=np.int16).astype(np.float32)
-                    mixed = np.clip(samples_voice + samples_amb * 0.25, -32768, 32767).astype(np.int16)
+                    mixed = np.clip(samples_voice + samples_amb * 0.15, -32768, 32767).astype(np.int16)
                     frame = mixed.tobytes()
-                else:
-                    # Anche in assenza di voce, un bassissimo brusio ambientale riempie la linea anziché il silenzio assoluto
-                    amb_chunk = call.ambiance.get_chunk(FRAME_BYTES_8K)
-                    samples_amb = np.frombuffer(amb_chunk, dtype=np.int16).astype(np.float32)
-                    mixed = np.clip(samples_amb * 0.15, -32768, 32767).astype(np.int16)
-                    frame = mixed.tobytes()
+                # Se chunk è None (silenzio/buffering), non inviamo rumore di fondo continuo ma lasciamo il silenzio standard o frame vuoti per evitare fruscii indesiderati quando nessuno parla.
+
 
                 call.writer.write(struct.pack("!BH", MSG_AUDIO, len(frame)) + frame)
                 await call.writer.drain()
