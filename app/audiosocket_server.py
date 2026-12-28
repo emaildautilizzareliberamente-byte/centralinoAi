@@ -342,7 +342,10 @@ class AudioSocketManager:
     async def _playback_loop(self, call: ActiveCall) -> None:
         """Invia frame audio 8 kHz regolari da 20 ms verso Asterisk con jitter buffer e clock fisso."""
         silence_frame = b"\x00" * FRAME_BYTES_8K
+        settings = get_settings()
+        default_env = settings.get("ambiance_environment", "office")
         ambiance = OfficeAmbianceGenerator(sample_rate=8000, duration_sec=10)
+        ambiance.set_environment(default_env)
         call.ambiance = ambiance
         num_samples_per_frame = FRAME_BYTES_8K // 2
         next_tick = time.monotonic()

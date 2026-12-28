@@ -49,6 +49,7 @@ DEFAULT_SETTINGS = {
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
     "welcome_message": DEFAULT_WELCOME_MESSAGE,
     "vad_silence_duration_ms": "1500",
+    "ambiance_environment": "office",
     "paused": "false",
     "sip_server": os.getenv("SIP_SERVER", ""),
     "sip_username": os.getenv("SIP_USERNAME", ""),

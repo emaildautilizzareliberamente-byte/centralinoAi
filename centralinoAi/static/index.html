@@ -179,6 +179,16 @@
           <button id="btnHangup" class="btn red" onclick="hangupCall()" disabled>Termina chiamata</button>
           <button class="btn secondary" onclick="refreshStatus()">Aggiorna stato</button>
           <a class="btn secondary" href="/api/backup" download style="text-decoration:none;display:inline-flex;align-items:center;">Scarica Backup (.zip)</a>
+          <div style="display:inline-flex;align-items:center;gap:8px;margin-left:12px;">
+            <label for="quick_ambiance" style="margin:0;white-space:nowrap;">Ambiente:</label>
+            <select id="quick_ambiance" onchange="changeAmbianceQuick(this.value)" style="width:auto;min-width:140px;">
+              <option value="office">🏢 Ufficio</option>
+              <option value="street">🚗 Strada / Traffico</option>
+              <option value="cafe">☕ Bar / Caffè</option>
+              <option value="station">🚉 Stazione</option>
+              <option value="quiet">🤫 Silenzioso</option>
+            </select>
+          </div>
           <div style="display:inline-flex;align-items:center;gap:8px;margin-left:auto;">
             <label for="quick_voice" style="margin:0;white-space:nowrap;">Voce AI:</label>
             <select id="quick_voice" onchange="changeVoiceQuick(this.value)" style="width:auto;min-width:220px;">
@@ -264,6 +274,16 @@
           <div class="field">
             <label>Soglia silenzio VAD (ms) — consigliato 1200–1800 per anziani</label>
             <input id="vad_silence_duration_ms" type="number" min="800" max="3000" step="100" />
+          </div>
+          <div class="field">
+            <label>Ambiente / Rumore di fondo predefinito</label>
+            <select id="ambiance_environment">
+              <option value="office">Ufficio (Office)</option>
+              <option value="street">Strada / Traffico (Street)</option>
+              <option value="cafe">Bar / Caffè (Cafe)</option>
+              <option value="station">Stazione / Aeroporto (Station)</option>
+              <option value="quiet">Silenzioso (Quiet)</option>
+            </select>
           </div>
         </div>
         <div class="field">
@@ -438,6 +458,22 @@
       }
     }
 
+    async function changeAmbianceQuick(env) {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ambiance_environment: env }),
+      });
+      if (res.ok) {
+        const qAmb = document.getElementById('quick_ambiance');
+        if (qAmb) qAmb.value = env;
+        const sAmb = document.getElementById('ambiance_environment');
+        if (sAmb) sAmb.value = env;
+        toast('Ambiente predefinito impostato su ' + env + ' (attivo dalla prossima chiamata)');
+        refreshStatus();
+      }
+    }
+
     let previewAudio = null;
     function previewVoice(selectId) {
       const voice = document.getElementById(selectId).value;
@@ -593,6 +629,10 @@
       document.getElementById('gemini_voice').value = s.gemini_voice || 'Aoede';
       document.getElementById('gemini_live_model').value = s.gemini_live_model || 'gemini-4-live';
       document.getElementById('vad_silence_duration_ms').value = s.vad_silence_duration_ms || '1500';
+      const amb = s.ambiance_environment || 'office';
+      document.getElementById('ambiance_environment').value = amb;
+      const qAmb = document.getElementById('quick_ambiance');
+      if (qAmb) qAmb.value = amb;
       document.getElementById('welcome_message').value = s.welcome_message || '';
       document.getElementById('system_prompt').value = s.system_prompt || '';
       document.getElementById('sip_server').value = s.sip_server || '';
@@ -609,6 +649,7 @@
         gemini_voice: document.getElementById('gemini_voice').value,
         gemini_live_model: document.getElementById('gemini_live_model').value,
         vad_silence_duration_ms: parseInt(document.getElementById('vad_silence_duration_ms').value || '1500', 10),
+        ambiance_environment: document.getElementById('ambiance_environment').value,
         welcome_message: document.getElementById('welcome_message').value,
         system_prompt: document.getElementById('system_prompt').value,
         sip_server: document.getElementById('sip_server').value,
