@@ -105,18 +105,18 @@ class DynamicEnvironmentAmbiance:
 
         # Filtri acustici specifici per rendere il rumore estremamente realistico e riconoscibile
         sos_office = butter(2, 600.0, btype="low", fs=sample_rate, output="sos")
-        # Strada: rombo di fondo dei motori (banda bassa) + fruscio asfalto
-        sos_street = butter(2, [80.0, 1500.0], btype="bandpass", fs=sample_rate, output="sos")
+        # Strada: rombo profondo dei motori (frequenze basse e medie)
+        sos_street = butter(2, [60.0, 1800.0], btype="bandpass", fs=sample_rate, output="sos")
         # Bar/Caffè: brusio vocale ovattato e tintinnii
         sos_cafe = butter(2, [300.0, 2500.0], btype="bandpass", fs=sample_rate, output="sos")
         # Stazione / Aeroporto / Luogo affollato
         sos_station = butter(2, [150.0, 3000.0], btype="bandpass", fs=sample_rate, output="sos")
 
         self.buffers = {
-            "office": sosfilt(sos_office, white).astype(np.float32) * 2.5,
-            "street": sosfilt(sos_street, white).astype(np.float32) * 4.5,
-            "cafe": sosfilt(sos_cafe, white).astype(np.float32) * 3.5,
-            "station": sosfilt(sos_station, white).astype(np.float32) * 4.0,
+            "office": sosfilt(sos_office, white).astype(np.float32) * 4.0,
+            "street": sosfilt(sos_street, white).astype(np.float32) * 12.0,
+            "cafe": sosfilt(sos_cafe, white).astype(np.float32) * 8.0,
+            "station": sosfilt(sos_station, white).astype(np.float32) * 9.0,
             "quiet": np.zeros(total_samples, dtype=np.float32)
         }
         self.indices = {env: 0 for env in self.buffers}
