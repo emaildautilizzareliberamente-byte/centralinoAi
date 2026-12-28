@@ -373,13 +373,9 @@ class AudioSocketManager:
                     current_buf_len = len(call.out_buffer)
 
                 if chunk is not None:
-                    # Miscela voce e sottofondo ambientale bilanciato
-                    samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
-                    amb_noise = ambiance.get_chunk(num_samples_per_frame)
-                    mixed = samples + (amb_noise * 0.15)
-                    frame = np.clip(mixed, -32768, 32767).astype(np.int16).tobytes()
+                    # Invia direttamente l'audio pulito di Gemini senza mixaggio ambientale per massima stabilità
+                    frame = chunk
                 else:
-                    # Silenzio durante le pause senza inviare rumore di fondo fastidioso
                     frame = silence_frame
 
                 call.writer.write(struct.pack("!BH", MSG_AUDIO, len(frame)) + frame)
