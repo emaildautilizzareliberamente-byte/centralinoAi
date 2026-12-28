@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Awaitable, Callable, Dict, Optional
 
-from .audio_utils import CallRecorder, OfficeAmbianceGenerator, StreamDownsampler24to8, resample_pcm16
+from .audio_utils import CallRecorder, StreamDownsampler24to8, resample_pcm16
 from .config import (
     AUDIOSOCKET_HOST,
     AUDIOSOCKET_PORT,
@@ -60,7 +60,6 @@ class ActiveCall:
         self.hangup_requested_at = 0.0
         self.gemini: Optional[GeminiLiveSession] = None
         self.recorder = CallRecorder(RECORDINGS_DIR / f"{call_id}.wav", sample_rate=8000)
-        self.ambiance = OfficeAmbianceGenerator(sample_rate=8000, duration_sec=10.0)
 
     def clear_output_buffer(self) -> None:
         """Svuota istantaneamente l'audio in uscita (barge-in)."""
@@ -349,16 +348,6 @@ class AudioSocketManager:
                     current_buf_len = len(call.out_buffer)
 
                 frame = chunk if chunk is not None else silence_frame
-                # Miscela un leggero sottofondo ambientale (Office Ambiance) solo quando l'assistente sta effettivamente parlando (chunk != None)
-                if chunk is not None:
-                    amb_chunk = call.ambiance.get_chunk(FRAME_BYTES_8K)
-                    samples_voice = np.frombuffer(frame, dtype=np.int16).astype(np.float32)
-                    samples_amb = np.frombuffer(amb_chunk, dtype=np.int16).astype(np.float32)
-                    mixed = np.clip(samples_voice + samples_amb * 0.15, -32768, 32767).astype(np.int16)
-                    frame = mixed.tobytes()
-                # Se chunk è None (silenzio/buffering), non inviamo rumore di fondo continuo ma lasciamo il silenzio standard o frame vuoti per evitare fruscii indesiderati quando nessuno parla.
-
-
                 call.writer.write(struct.pack("!BH", MSG_AUDIO, len(frame)) + frame)
                 await call.writer.drain()
 

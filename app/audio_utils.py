@@ -93,39 +93,3 @@ class CallRecorder:
             self._closed = True
             self._wav.close()
 
-
-class OfficeAmbianceGenerator:
-    """Genera un sottofondo acustico ambientale (office room tone / soft murmur) a 8kHz mono 16-bit."""
-
-    def __init__(self, sample_rate: int = 8000, duration_sec: float = 10.0) -> None:
-        self.sample_rate = sample_rate
-        total_samples = int(sample_rate * duration_sec)
-        rng = np.random.default_rng(42)
-        white = rng.standard_normal(total_samples)
-        # Filtro passa-banda (150Hz - 1800Hz) per un tono ovattato da ufficio
-        sos = butter(2, [150.0, 1800.0], btype="band", fs=sample_rate, output="sos")
-        filtered, _ = sosfilt(sos, white, zi=np.zeros((sos.shape[0], 2)))
-        max_val = np.max(np.abs(filtered))
-        normalized = filtered / max_val if max_val > 0 else filtered
-        # Ampiezza ridotta per non coprire la voce (-30dB approx)
-        self.buffer = (normalized * 280.0).astype(np.int16).tobytes()
-        self.length = len(self.buffer)
-        self.pointer = 0
-
-    def get_chunk(self, num_bytes: int) -> bytes:
-        if self.length == 0:
-            return b"\x00" * num_bytes
-        end = self.pointer + num_bytes
-        if end <= self.length:
-            chunk = self.buffer[self.pointer:end]
-            self.pointer = end
-            if self.pointer >= self.length:
-                self.pointer = 0
-            return chunk
-        else:
-            part1 = self.buffer[self.pointer:]
-            remaining = num_bytes - len(part1)
-            part2 = self.buffer[:remaining]
-            self.pointer = remaining
-            return part1 + part2
-
