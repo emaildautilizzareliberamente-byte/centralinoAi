@@ -100,23 +100,27 @@ class DynamicEnvironmentAmbiance:
     def __init__(self, sample_rate: int = 8000, duration_sec: int = 10):
         self.sample_rate = sample_rate
         total_samples = sample_rate * duration_sec
-        np.random.seed(42)
-        white = np.random.normal(0, 3000, size=total_samples)
 
-        # Filtri acustici specifici per rendere il rumore estremamente realistico e riconoscibile
+        # Generatori di rumore di base differenti per ogni ambiente per evitare lo stesso timbro
+        np.random.seed(101)
+        white_office = np.random.normal(0, 3000, size=total_samples)
+        np.random.seed(202)
+        pink_street = np.cumsum(np.random.normal(0, 2000, size=total_samples)) # più cupo e rombante (simile a motori)
+        np.random.seed(303)
+        brown_cafe = np.cumsum(np.cumsum(np.random.normal(0, 1000, size=total_samples))) # mormorio diffuso
+        np.random.seed(404)
+        blue_station = np.diff(np.random.normal(0, 2500, size=total_samples + 1)) # aspro / annunci
+
         sos_office = butter(2, 600.0, btype="low", fs=sample_rate, output="sos")
-        # Strada: rombo profondo dei motori (frequenze basse e medie)
-        sos_street = butter(2, [60.0, 1800.0], btype="bandpass", fs=sample_rate, output="sos")
-        # Bar/Caffè: brusio vocale ovattato e tintinnii
-        sos_cafe = butter(2, [300.0, 2500.0], btype="bandpass", fs=sample_rate, output="sos")
-        # Stazione / Aeroporto / Luogo affollato
-        sos_station = butter(2, [150.0, 3000.0], btype="bandpass", fs=sample_rate, output="sos")
+        sos_street = butter(2, [40.0, 400.0], btype="bandpass", fs=sample_rate, output="sos") # rombo cupo motore
+        sos_cafe = butter(2, [400.0, 3000.0], btype="bandpass", fs=sample_rate, output="sos") # brusio voci
+        sos_station = butter(2, [200.0, 3500.0], btype="bandpass", fs=sample_rate, output="sos") # eco stazione
 
         self.buffers = {
-            "office": sosfilt(sos_office, white).astype(np.float32) * 12.0,
-            "street": sosfilt(sos_street, white).astype(np.float32) * 25.0,
-            "cafe": sosfilt(sos_cafe, white).astype(np.float32) * 18.0,
-            "station": sosfilt(sos_station, white).astype(np.float32) * 20.0,
+            "office": sosfilt(sos_office, white_office).astype(np.float32) * 12.0,
+            "street": sosfilt(sos_street, pink_street).astype(np.float32) * 30.0,
+            "cafe": sosfilt(sos_cafe, brown_cafe).astype(np.float32) * 22.0,
+            "station": sosfilt(sos_station, blue_station).astype(np.float32) * 25.0,
             "quiet": np.zeros(total_samples, dtype=np.float32)
         }
         self.indices = {env: 0 for env in self.buffers}
