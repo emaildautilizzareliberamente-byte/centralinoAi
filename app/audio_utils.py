@@ -113,10 +113,10 @@ class DynamicEnvironmentAmbiance:
         sos_station = butter(2, [150.0, 3000.0], btype="bandpass", fs=sample_rate, output="sos")
 
         self.buffers = {
-            "office": sosfilt(sos_office, white).astype(np.float32) * 4.0,
-            "street": sosfilt(sos_street, white).astype(np.float32) * 12.0,
-            "cafe": sosfilt(sos_cafe, white).astype(np.float32) * 8.0,
-            "station": sosfilt(sos_station, white).astype(np.float32) * 9.0,
+            "office": sosfilt(sos_office, white).astype(np.float32) * 12.0,
+            "street": sosfilt(sos_street, white).astype(np.float32) * 25.0,
+            "cafe": sosfilt(sos_cafe, white).astype(np.float32) * 18.0,
+            "station": sosfilt(sos_station, white).astype(np.float32) * 20.0,
             "quiet": np.zeros(total_samples, dtype=np.float32)
         }
         self.indices = {env: 0 for env in self.buffers}
