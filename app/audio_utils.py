@@ -127,9 +127,6 @@ class DynamicEnvironmentAmbiance:
             self.current_environment = env_name
             logger.info("Ambiente sonoro dinamico cambiato in: %s", env_name)
 
-
-OfficeAmbianceGenerator = DynamicEnvironmentAmbiance
-
     def get_chunk(self, num_samples: int) -> np.ndarray:
         buf = self.buffers.get(self.current_environment, self.buffers["office"])
         idx = self.indices[self.current_environment]
@@ -142,6 +139,9 @@ OfficeAmbianceGenerator = DynamicEnvironmentAmbiance
             chunk = np.concatenate([buf[idx:], buf[:overflow]])
             self.indices[self.current_environment] = overflow
         return chunk
+
+
+OfficeAmbianceGenerator = DynamicEnvironmentAmbiance
 
 
 
