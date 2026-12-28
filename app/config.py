@@ -43,7 +43,7 @@ COST_PER_MIN_OUTPUT_AUDIO = 0.018
 
 DEFAULT_SETTINGS = {
     "gemini_api_key": os.getenv("GEMINI_API_KEY", ""),
-    "gemini_live_model": os.getenv("GEMINI_LIVE_MODEL", "gemini-2.5-flash"),
+    "gemini_live_model": os.getenv("GEMINI_LIVE_MODEL", "gemini-2.0-flash-exp"),
     "gemini_summary_model": os.getenv("GEMINI_SUMMARY_MODEL", "gemini-3.5-flash-lite"),
     "gemini_voice": os.getenv("GEMINI_VOICE", "Aoede"),
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
