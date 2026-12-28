@@ -8,6 +8,8 @@ import time
 import uuid
 from typing import Awaitable, Callable, Dict, Optional
 
+import numpy as np
+
 from .audio_utils import CallRecorder, OfficeAmbianceGenerator, StreamDownsampler24to8, resample_pcm16
 from .config import (
     AUDIOSOCKET_HOST,
