@@ -37,6 +37,7 @@ class GeminiLiveSession:
         on_hangup: Optional[Callable[[Optional[str]], Awaitable[None]]] = None,
         on_turn_complete: Optional[Callable[[], Awaitable[None]]] = None,
         on_save_contact: Optional[Callable[[str, str], Awaitable[None]]] = None,
+        on_set_environment: Optional[Callable[[str], Awaitable[None]]] = None,
     ):
         self.api_key = api_key
         self.model = model if model.startswith("models/") else f"models/{model}"
@@ -51,6 +52,7 @@ class GeminiLiveSession:
         self.on_hangup = on_hangup
         self.on_turn_complete = on_turn_complete
         self.on_save_contact = on_save_contact
+        self.on_set_environment = on_set_environment
 
         self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._running = False
@@ -81,7 +83,8 @@ class GeminiLiveSession:
             f"Se l'utente chiede che ore sono o che giorno è oggi, rispondi basandoti su questo orario italiano.\n\n"
             f"REGOLE TASSATIVE E INVIOLABILI:\n"
             f"1. CHIUSURA CHIAMATA: Quando la conversazione è terminata o l'utente saluta (es. 'arrivederci', 'ciao', 'grazie, buonanotte', 'chiudi'), pronuncia sempre una risposta vocale di saluto cordiale e chiama SUBITO lo strumento `hangup_call()`.\n"
-            f"2. SALVATAGGIO OBBLIGATORIO CONTATTO (FUNCTION CALLING): Appena l'utente dice il suo nome (es. 'Mi chiamo Patrizio', 'Sono Maria', 'Mi chiamo Maurizio'), TU DEVI OBBLIGATORIAMENTE E IMMEDIATAMENTE INVOCARE LA FUNZIONE `save_contact(name='...')` passando il nome estratto prima o contemporaneamente alla risposta vocale. Non limitarti a salutarlo a voce: devi SEMPRE chiamare la funzione `save_contact` ogni volta che l'utente rivela il proprio nome."
+            f"2. SALVATAGGIO OBBLIGATORIO CONTATTO (FUNCTION CALLING): Appena l'utente dice il suo nome (es. 'Mi chiamo Patrizio', 'Sono Maria', 'Mi chiamo Maurizio'), TU DEVI OBBLIGATORIAMENTE E IMMEDIATAMENTE INVOCARE LA FUNZIONE `save_contact(name='...')` passando il nome estratto prima o contemporaneamente alla risposta vocale. Non limitarti a salutarlo a voce: devi SEMPRE chiamare la funzione `save_contact` ogni volta che l'utente rivela il proprio nome.\n"
+            f"3. GESTIONE AMBIENTALE DINAMICA: Tu ti trovi in un determinato contesto ambientale (inizialmente in ufficio 'office', ma puoi trovarti 'street' in mezzo alla strada con traffico, 'cafe' in un bar o 'quiet' in silenzio). Se l'utente ti chiede dove ti trovi o se la conversazione richiede un cambio di scenario (es. esci in strada), invoca la funzione `set_environment(environment='...')` scegliendo tra 'office', 'street', 'cafe' o 'quiet', e adegua il tuo tono al contesto."
         )
         if self.caller_info:
             c_name = self.caller_info.get("name", "Sconosciuto")
@@ -137,6 +140,21 @@ class GeminiLiveSession:
                                 }
                             },
                             "required": ["name"]
+                        }
+                    },
+                    {
+                        "name": "set_environment",
+                        "description": "Cambia l'ambiente sonoro di fondo della chiamata in base alla situazione (es. 'office' per ufficio, 'street' per strada/traffico urbano, 'cafe' per bar/caffè, 'station' per stazione/aeroporto, 'quiet' per silenzio totale). Usalo quando la conversazione si sposta idealmente in un altro contesto o su richiesta dell'utente.",
+                        "parameters": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "environment": {
+                                    "type": "STRING",
+                                    "enum": ["office", "street", "cafe", "station", "quiet"],
+                                    "description": "Il nuovo scenario ambientale da simulare acusticamente."
+                                }
+                            },
+                            "required": ["environment"]
                         }
                     }
                 ]
@@ -255,6 +273,23 @@ class GeminiLiveSession:
                         "toolResponse": {
                             "functionResponses": [{
                                 "response": {"output": {"success": True}},
+                                "id": fn_id,
+                                "name": fn_name,
+                            }]
+                        }
+                    }
+                    if self._ws:
+                        await self._ws.send(json.dumps(resp_msg))
+                elif fn_name == "set_environment":
+                    fn_args = fc.get("args", {})
+                    env_name = fn_args.get("environment", "office")
+                    logger.info(">>> GEMINI HA INVOCATO set_environment(environment='%s')! <<<", env_name)
+                    if self.on_set_environment:
+                        await self.on_set_environment(env_name)
+                    resp_msg = {
+                        "toolResponse": {
+                            "functionResponses": [{
+                                "response": {"output": {"success": True, "environment": env_name}},
                                 "id": fn_id,
                                 "name": fn_name,
                             }]

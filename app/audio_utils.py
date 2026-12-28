@@ -94,26 +94,54 @@ class CallRecorder:
             self._wav.close()
 
 
-class OfficeAmbianceGenerator:
-    """Generatore di rumore di fondo per ufficio (room tone) continuo e naturale."""
+class DynamicEnvironmentAmbiance:
+    """Generatore di ambienti dinamici (ufficio, strada/traffico, bar/caffè, stazione) con filtri acustici dedicati."""
 
     def __init__(self, sample_rate: int = 8000, duration_sec: int = 10):
         self.sample_rate = sample_rate
         total_samples = sample_rate * duration_sec
-        np.random.seed(123)
-        white = np.random.normal(0, 1500, size=total_samples)
-        sos = butter(2, 600.0, btype="low", fs=sample_rate, output="sos")
-        self.buffer = sosfilt(sos, white).astype(np.float32)
-        self.index = 0
+        np.random.seed(42)
+        white = np.random.normal(0, 3000, size=total_samples)
+
+        # Filtri acustici specifici per rendere il rumore estremamente realistico e riconoscibile
+        sos_office = butter(2, 600.0, btype="low", fs=sample_rate, output="sos")
+        # Strada: rombo di fondo dei motori (banda bassa) + fruscio asfalto
+        sos_street = butter(2, [80.0, 1500.0], btype="bandpass", fs=sample_rate, output="sos")
+        # Bar/Caffè: brusio vocale ovattato e tintinnii
+        sos_cafe = butter(2, [300.0, 2500.0], btype="bandpass", fs=sample_rate, output="sos")
+        # Stazione / Aeroporto / Luogo affollato
+        sos_station = butter(2, [150.0, 3000.0], btype="bandpass", fs=sample_rate, output="sos")
+
+        self.buffers = {
+            "office": sosfilt(sos_office, white).astype(np.float32) * 0.8,
+            "street": sosfilt(sos_street, white).astype(np.float32) * 1.8,
+            "cafe": sosfilt(sos_cafe, white).astype(np.float32) * 1.3,
+            "station": sosfilt(sos_station, white).astype(np.float32) * 1.4,
+            "quiet": np.zeros(total_samples, dtype=np.float32)
+        }
+        self.indices = {env: 0 for env in self.buffers}
+        self.current_environment = "office"
+
+    def set_environment(self, env_name: str) -> None:
+        if env_name in self.buffers:
+            self.current_environment = env_name
+            logger.info("Ambiente sonoro dinamico cambiato in: %s", env_name)
+
+
+OfficeAmbianceGenerator = DynamicEnvironmentAmbiance
 
     def get_chunk(self, num_samples: int) -> np.ndarray:
-        if self.index + num_samples <= len(self.buffer):
-            chunk = self.buffer[self.index : self.index + num_samples]
-            self.index += num_samples
+        buf = self.buffers.get(self.current_environment, self.buffers["office"])
+        idx = self.indices[self.current_environment]
+
+        if idx + num_samples <= len(buf):
+            chunk = buf[idx : idx + num_samples]
+            self.indices[self.current_environment] += num_samples
         else:
-            overflow = (self.index + num_samples) - len(self.buffer)
-            chunk = np.concatenate([self.buffer[self.index :], self.buffer[:overflow]])
-            self.index = overflow
+            overflow = (idx + num_samples) - len(buf)
+            chunk = np.concatenate([buf[idx:], buf[:overflow]])
+            self.indices[self.current_environment] = overflow
         return chunk
+
 
 

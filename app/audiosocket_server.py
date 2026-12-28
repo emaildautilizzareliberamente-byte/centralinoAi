@@ -61,6 +61,7 @@ class ActiveCall:
         self.has_received_audio_since_hangup = False
         self.hangup_requested_at = 0.0
         self.gemini: Optional[GeminiLiveSession] = None
+        self.ambiance: Optional[OfficeAmbianceGenerator] = None
         self.recorder = CallRecorder(RECORDINGS_DIR / f"{call_id}.wav", sample_rate=8000)
 
     def clear_output_buffer(self) -> None:
@@ -237,6 +238,18 @@ class AudioSocketManager:
                 })
                 add_transcript_entry(call_id, "Sistema", f"Contatto salvato in rubrica: {name} ({relation or 'Contatto'}) - {call.caller_id}")
 
+        async def on_set_environment(env_name: str) -> None:
+            if call.ambiance:
+                call.ambiance.set_environment(env_name)
+                logger.info("Ambiente sonoro aggiornato via tool da Gemini: %s", env_name)
+                await self.broadcast_event({
+                    "type": "transcript",
+                    "call_id": call_id,
+                    "speaker": "Sistema",
+                    "text": f"Ambiente sonoro cambiato in: {env_name}",
+                })
+                add_transcript_entry(call_id, "Sistema", f"Ambiente sonoro cambiato in: {env_name}")
+
         gemini = GeminiLiveSession(
             api_key=api_key,
             model=settings.get("gemini_live_model", "gemini-4-live"),
@@ -251,6 +264,7 @@ class AudioSocketManager:
             on_hangup=on_hangup,
             on_turn_complete=on_turn_complete,
             on_save_contact=on_save_contact,
+            on_set_environment=on_set_environment,
         )
         call.gemini = gemini
 
@@ -329,6 +343,7 @@ class AudioSocketManager:
         """Invia frame audio 8 kHz regolari da 20 ms verso Asterisk con jitter buffer e clock fisso."""
         silence_frame = b"\x00" * FRAME_BYTES_8K
         ambiance = OfficeAmbianceGenerator(sample_rate=8000, duration_sec=10)
+        call.ambiance = ambiance
         num_samples_per_frame = FRAME_BYTES_8K // 2
         next_tick = time.monotonic()
         try:
